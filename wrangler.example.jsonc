@@ -1,0 +1,83 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "reelcraft",
+  "main": "src/cloud/worker.ts",
+  "compatibility_date": "2026-12-16",
+  "workers_dev": true,
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.2
+    }
+  },
+  "assets": {
+    "directory": "./web/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/", "/index.html", "/api/*", "/jobs/*", "/media/*"]
+  },
+  "vars": {
+    "PUBLIC_ORIGIN": "https://studio.example.com",
+    "AUTH_MODES": "standalone,trusted_proxy",
+    "RUNNER_HEARTBEAT_TTL_SEC": "90"
+  },
+  "d1_databases": [
+    {
+      "binding": "REELCRAFT_DB",
+      "database_name": "reelcraft-db",
+      "database_id": "REPLACE_WITH_YOUR_D1_DATABASE_ID",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "REELCRAFT_BUCKET",
+      "bucket_name": "reelcraft-media"
+    }
+  ],
+  "ai": {
+    "binding": "AI"
+  },
+  "vectorize": [
+    {
+      "binding": "ASSET_VECTOR_INDEX",
+      "index_name": "reelcraft-assets"
+    }
+  ],
+  "triggers": {
+    "crons": ["0 21 * * *"]
+  },
+  "containers": [
+    {
+      "class_name": "RemotionRenderContainer",
+      "image": "./Dockerfile.remotion",
+      "instance_type": "standard-3",
+      "max_instances": 8
+    },
+    {
+      "class_name": "BlenderRenderContainer",
+      "image": "./Dockerfile.blender",
+      "instance_type": "standard-4",
+      "max_instances": 4
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "REMOTION_RENDERER",
+        "class_name": "RemotionRenderContainer"
+      },
+      {
+        "name": "BLENDER_RENDERER",
+        "class_name": "BlenderRenderContainer"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["RemotionRenderContainer", "BlenderRenderContainer"]
+    }
+  ]
+}

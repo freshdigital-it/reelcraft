@@ -1,0 +1,11 @@
+{
+  "slug": "demo-studio",
+  "name": "ReelCraft Demo Studio",
+  "primaryColor": "#0F172A",
+  "accentColor": "#2563EB",
+  "backgroundColor": "#111113",
+  "textColor": "#FFFFFF",
+  "fontFamily": "Inter, Arial, sans-serif",
+  "logoSrc": "",
+  "whatsappCtaLabel": "Contact via WhatsApp"
+}

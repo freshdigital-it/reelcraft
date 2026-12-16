@@ -1,0 +1,12 @@
+node_modules/
+dist/
+jobs/
+downloads/
+out/
+.env
+.env.local
+.dev.vars
+.wrangler/
+.reelcraft-qc/
+*.log
+.DS_Store

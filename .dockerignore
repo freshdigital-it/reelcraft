@@ -1,0 +1,14 @@
+.git
+.wrangler
+node_modules
+jobs
+downloads
+out
+web
+tests
+.env
+.env.*
+.dev.vars
+.reelcraft-qc
+*.log
+.DS_Store

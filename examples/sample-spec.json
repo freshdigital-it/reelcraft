@@ -1,0 +1,72 @@
+{
+  "jobId": "demo-studio-sample-v1",
+  "client": "demo-studio",
+  "template": "SceneComposer",
+  "scenes": [
+    {
+      "id": "sc-1",
+      "type": "footage",
+      "durationSec": 3.5,
+      "mediaSrc": "https://example.com/clip-1.mp4",
+      "clipStartSec": 0,
+      "badge": "01",
+      "headline": "Automated Short-Form Video Production",
+      "transition": "fade"
+    },
+    {
+      "id": "sc-2",
+      "type": "motion-card",
+      "durationSec": 3.0,
+      "badge": "CLOUD RENDER",
+      "headline": "Fast Cloud & Local Hybrid Rendering",
+      "body": "Compose scenes, dynamic subtitles, and audio ducking automatically.",
+      "transition": "slide-left"
+    },
+    {
+      "id": "sc-3",
+      "type": "split-screen",
+      "durationSec": 3.5,
+      "mediaSrc": "https://example.com/clip-2.mp4",
+      "secondarySrc": "https://example.com/detail-photo.jpg",
+      "transition": "zoom"
+    }
+  ],
+  "overlays": [
+    {
+      "id": "ov-1",
+      "kind": "lower-third",
+      "startSec": 6.8,
+      "durationSec": 2.6,
+      "title": "ReelCraft Demo Studio",
+      "subtitle": "Open-Source Video Automation",
+      "x": 0,
+      "y": 420
+    }
+  ],
+  "hook": {
+    "text": "Ship Studio-Grade Reels in Minutes",
+    "durationSec": 2.4
+  },
+  "outro": {
+    "bgImage": "https://example.com/outro-photo.jpg",
+    "headline": "Start Building with ReelCraft",
+    "durationSec": 3.5
+  },
+  "vo": {
+    "text": "Compose video scenes, auto-ducked voiceovers, and dynamic subtitles from a single JSON specification."
+  },
+  "audio": {
+    "bgm": {
+      "src": "https://example.com/bgm-upbeat.mp3",
+      "volume": 0.28,
+      "duckVolume": 0.12,
+      "fadeOutSec": 1.2
+    },
+    "sfx": [
+      { "src": "https://example.com/whoosh.mp3", "atSec": 3.5, "volume": 0.45, "label": "whoosh" }
+    ]
+  },
+  "subtitle": {
+    "maxWordsPerChunk": 5
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "contractVersion": 1,
+  "name": "studio-integration-contract-v1",
+  "trustedProxy": {
+    "headers": {
+      "version": "X-Studio-Auth-Version",
+      "timestamp": "X-Studio-Auth-Ts",
+      "context": "X-Studio-Auth-Context",
+      "signature": "X-Studio-Auth-Signature",
+      "basePath": "X-Studio-Base-Path",
+      "apiBase": "X-Studio-Api-Base"
+    },
+    "signatureAlgorithm": "HMAC-SHA256-HEX",
+    "signingInput": "${timestampSec}.${contextBase64Url}",
+    "maxSkewSeconds": 60,
+    "requiredContextFields": ["userId", "email", "workspaceSlug", "isPlatformAdmin", "capabilities"],
+    "capabilities": ["useStudio", "manageMediaLibrary", "overrideCloudGpu", "approveMedia"]
+  },
+  "webhook": {
+    "headers": {
+      "version": "X-Studio-Webhook-Version",
+      "timestamp": "X-Studio-Webhook-Ts",
+      "signature": "X-Studio-Webhook-Signature"
+    },
+    "signatureAlgorithm": "HMAC-SHA256-HEX",
+    "signingInput": "${timestampSec}.${rawBody}",
+    "events": ["render.approved", "render.failed"]
+  },
+  "endpoints": {
+    "health": "GET /api/v1/health",
+    "me": "GET /api/v1/me",
+    "triggerRenderJob": "POST /api/v1/render-jobs",
+    "pushCreativeMetrics": "POST /api/v1/workspaces/:slug/creative-metrics",
+    "getInsights": "GET /api/v1/workspaces/:slug/insights?days=90",
+    "workspaceIntegration": "PUT /api/v1/workspaces/:slug/integration"
+  }
+}
