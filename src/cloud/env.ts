@@ -98,7 +98,7 @@ export interface StoredDriveIndexWorkflowPayload {
 export interface CloudEnv
   extends Omit<Env, "PUBLIC_ORIGIN" | "AUTH_MODES" | "RUNNER_HEARTBEAT_TTL_SEC"> {
   ALLOW_DEV_NO_AUTH?: string;
-  ALLOW_PUBLIC_SIGNUP?: string; // "false" disables self-registration after initial admin user exists
+  ALLOW_PUBLIC_SIGNUP?: string; // "false" strictly disables all public self-registration (including empty DB)
   PUBLIC_ORIGIN?: string;
   AUTH_MODES?: string; // comma-separated: "standalone,trusted_proxy" (default: "standalone,trusted_proxy")
   TRUSTED_PROXY_REDIRECT_URL?: string; // optional redirect for unauthenticated root visits

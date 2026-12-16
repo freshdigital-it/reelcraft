@@ -683,11 +683,11 @@ export async function exchangeGoogleOAuthCallback(
       );
     }
 
-    const userCount = await env.REELCRAFT_DB.prepare(`SELECT COUNT(*) as cnt FROM users`).first<{ cnt: number }>();
-    const isFirstUser = (userCount?.cnt ?? 0) === 0;
-    if (!isFirstUser && env.ALLOW_PUBLIC_SIGNUP === "false") {
+    if (env.ALLOW_PUBLIC_SIGNUP === "false") {
       throw new Error("Public registration is disabled on this deployment");
     }
+    const userCount = await env.REELCRAFT_DB.prepare(`SELECT COUNT(*) as cnt FROM users`).first<{ cnt: number }>();
+    const isFirstUser = (userCount?.cnt ?? 0) === 0;
     const userId = `usr_${crypto.randomUUID()}`;
     await env.REELCRAFT_DB.prepare(
       `INSERT INTO users (

@@ -749,4 +749,23 @@ describe("Studio Integration Contract v1: SSRF Guard, Trusted-Proxy HMAC & Zero-
     expect(parsedPayload.uploadedViaTicket).toBe(true);
     expect(parsedPayload.sha256).toHaveLength(64);
   });
+
+  it("blocks public registration with 403 when ALLOW_PUBLIC_SIGNUP=false even on an empty users table", async () => {
+    const { env } = createEnv({ ALLOW_PUBLIC_SIGNUP: "false" });
+    const ctx = {} as ExecutionContext;
+    const regRes = await handleApiRequest(
+      new Request("https://studio.example.com/api/auth/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: "intruder@example.com",
+          password: "Password123!",
+          displayName: "Intruder",
+        }),
+      }),
+      env,
+      ctx,
+    );
+    expect(regRes.status).toBe(403);
+  });
 });

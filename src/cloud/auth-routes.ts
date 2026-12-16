@@ -197,11 +197,12 @@ export async function handleAuthRoutes(
       return json({ error: "Invalid registration input", issues: parsed.error.issues }, 400);
     }
 
-    const userCount = await env.REELCRAFT_DB.prepare(`SELECT COUNT(*) as cnt FROM users`).first<{ cnt: number }>();
-    const isFirstUser = (userCount?.cnt ?? 0) === 0;
-    if (!isFirstUser && env.ALLOW_PUBLIC_SIGNUP === "false") {
+    if (env.ALLOW_PUBLIC_SIGNUP === "false") {
       return json({ error: "Public registration is disabled on this deployment" }, 403);
     }
+
+    const userCount = await env.REELCRAFT_DB.prepare(`SELECT COUNT(*) as cnt FROM users`).first<{ cnt: number }>();
+    const isFirstUser = (userCount?.cnt ?? 0) === 0;
 
     const email = parsed.data.email.toLowerCase();
     const existing = await env.REELCRAFT_DB.prepare(`SELECT user_id FROM users WHERE email = ?`)
