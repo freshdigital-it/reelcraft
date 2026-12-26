@@ -1,13 +1,15 @@
 import React from "react";
 import { Composition } from "remotion";
-import { ReelsShowcase, type ReelCompositionProps } from "./compositions/ReelsShowcase";
+import type { BrandKit, VideoSpec } from "../types";
 import { ReelsBeforeAfter } from "./compositions/ReelsBeforeAfter";
 import { ReelsListicle } from "./compositions/ReelsListicle";
+import { ReelsShowcase, type ReelCompositionProps } from "./compositions/ReelsShowcase";
 import { SceneComposer, type SceneComposerProps } from "./compositions/SceneComposer";
 
-const defaultBrand = {
+const defaultBrand: BrandKit = {
   slug: "demo-studio",
   name: "ReelCraft Demo Studio",
+  locale: "id",
   primaryColor: "#0F172A",
   accentColor: "#2563EB",
   backgroundColor: "#111113",
@@ -17,18 +19,24 @@ const defaultBrand = {
   whatsappCtaLabel: "Contact via WhatsApp",
 };
 
-const defaultSpec = {
+const defaultSpec: VideoSpec = {
   jobId: "preview",
   client: "demo-studio",
-  template: "SceneComposer" as const,
+  template: "SceneComposer",
   fps: 30,
   width: 1080,
   height: 1920,
   overlays: [],
   hook: { text: "Preview Hook", durationSec: 2.5 },
-  outro: { bgImage: "outro.jpg", headline: "Preview Outro", durationSec: 3.5 },
+  outro: {
+    bgImage: "outro.jpg",
+    cropAnchor: "center",
+    safeZoom: 1,
+    headline: "Preview Outro",
+    durationSec: 3.5,
+  },
   vo: { text: "Preview VO" },
-  subtitle: { maxWordsPerChunk: 5, yOffset: 0 },
+  subtitle: { maxWordsPerChunk: 4, yOffset: 0 },
 };
 
 const defaultProps: ReelCompositionProps = {
@@ -49,6 +57,9 @@ const defaultSceneProps: SceneComposerProps = {
       durationSec: 4,
       clipStartSec: 0,
       secondaryClipStartSec: 0,
+      cropAnchor: "center",
+      safeZoom: 1,
+      calloutDurationSec: 2.2,
       headline: "Preview Scene",
       transition: "fade",
       panDirection: "in",

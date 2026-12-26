@@ -1,13 +1,14 @@
-import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { RenderDispatchRequest } from "../adapters/render-worker.js";
+import { findBlenderBinary } from "../blender.js";
 import { computeVoCacheKey } from "../elevenlabs.js";
-import { isSameOriginUrl, REPO_ROOT, runRenderPipeline } from "../pipeline.js";
-import { BrandKitSchema, VideoSpecSchema, type BlenderSpec } from "../types.js";
-import { normalizeScenes } from "../validator-core.js";
+import { isSameOriginUrl, runRenderPipeline } from "../pipeline.js";
+import { BrandKitSchema, VideoSpecSchema } from "../types.js";
+
+export { findBlenderBinary };
 
 export interface MacRunnerConfig {
   cloudUrl: string;
@@ -16,21 +17,6 @@ export interface MacRunnerConfig {
   heartbeatIntervalMs: number;
   pollIntervalMs: number;
   concurrency: number;
-}
-
-export function findBlenderBinary(): string | null {
-  const candidates = [
-    process.env.BLENDER_BIN,
-    "/Applications/Blender.app/Contents/MacOS/Blender",
-    "blender",
-  ].filter(Boolean) as string[];
-
-  for (const bin of candidates) {
-    if (bin.startsWith("/") && existsSync(bin)) return bin;
-    const probe = spawnSync("which", [bin], { encoding: "utf8" });
-    if (probe.status === 0 && probe.stdout.trim()) return probe.stdout.trim();
-  }
-  return null;
 }
 
 export function detectMacCapabilities(): string[] {
@@ -85,95 +71,6 @@ async function uploadArtifact(
   return data.r2Key;
 }
 
-async function renderBlenderLocally(
-  blenderBin: string,
-  sceneId: string,
-  blender: BlenderSpec,
-  workDir: string,
-  assetUrlMap: Record<string, string>,
-  token: string,
-  cloudUrl: string,
-): Promise<string> {
-  const bDir = resolve(workDir, `blender-${sceneId}`);
-  const framesDir = resolve(bDir, "frames");
-  mkdirSync(framesDir, { recursive: true });
-
-  const args: string[] = ["--background"];
-  if (blender.sceneSrc) {
-    const url = assetUrlMap[blender.sceneSrc] ?? blender.sceneSrc;
-    const blendPath = resolve(bDir, "scene.blend");
-    await downloadFile(url, blendPath, token, cloudUrl);
-    args.push(blendPath);
-  } else {
-    args.push("--factory-startup");
-  }
-
-  let scriptPath = resolve(REPO_ROOT, "containers", "blender", "default_scene.py");
-  if (blender.scriptSrc) {
-    const url = assetUrlMap[blender.scriptSrc] ?? blender.scriptSrc;
-    scriptPath = resolve(bDir, "script.py");
-    await downloadFile(url, scriptPath, token, cloudUrl);
-  }
-
-  const totalFrames =
-    blender.outputKind === "png" ? 1 : Math.max(1, Math.round(blender.durationSec * blender.fps));
-  const frameStart = blender.frameStart ?? 1;
-  const frameEnd = blender.frameEnd ?? totalFrames;
-
-  const cfgPath = resolve(bDir, "render-config.json");
-  writeFileSync(
-    cfgPath,
-    JSON.stringify({
-      engine: blender.engine,
-      samples: blender.samples,
-      width: blender.width,
-      height: blender.height,
-      fps: blender.fps,
-      outputKind: blender.outputKind,
-      transparentBg: blender.transparentBg,
-      frameStart,
-      frameEnd,
-      outDir: framesDir,
-      device: "METAL",
-      params: blender.params ?? {},
-    }),
-  );
-
-  args.push("--python", scriptPath, "--", cfgPath);
-  execFileSync(blenderBin, args, { stdio: "pipe" });
-
-  if (blender.outputKind === "png") {
-    return resolve(framesDir, `frame_${String(frameStart).padStart(4, "0")}.png`);
-  }
-
-  const outMp4 = resolve(bDir, `${sceneId}.mp4`);
-  execFileSync(
-    "ffmpeg",
-    [
-      "-y",
-      "-framerate",
-      String(blender.fps),
-      "-start_number",
-      String(frameStart),
-      "-i",
-      resolve(framesDir, "frame_%04d.png"),
-      "-c:v",
-      "libx264",
-      "-preset",
-      "fast",
-      "-crf",
-      "18",
-      "-pix_fmt",
-      "yuv420p",
-      "-movflags",
-      "+faststart",
-      outMp4,
-    ],
-    { stdio: "pipe" },
-  );
-  return outMp4;
-}
-
 export async function sendHeartbeat(
   cfg: MacRunnerConfig,
   activeJobId: string | null = null,
@@ -209,42 +106,9 @@ export async function processClaimedRun(
     await sendHeartbeat(cfg, claimed.jobId);
     const spec = VideoSpecSchema.parse(claimed.payload.spec);
     const brand = BrandKitSchema.parse(JSON.parse(claimed.payload.brandJson));
-    const scenes = normalizeScenes(spec).map((s) => ({ ...s }));
 
-    // Render any heavy Blender scenes locally with Metal GPU before Remotion compositing
-    const needsBlender = scenes.some((s) => (s.type === "blender-3d" || s.blender) && !s.mediaSrc);
-    if (needsBlender) {
-      const blenderBin = findBlenderBinary();
-      if (!blenderBin) {
-        throw new Error("Blender binary not installed on local-mac runner");
-      }
-      for (const sc of scenes) {
-        if ((sc.type === "blender-3d" || sc.blender) && !sc.mediaSrc) {
-          logs.push(`[local-mac] Rendering Blender scene ${sc.id} via ${blenderBin}`);
-          const outFile = await renderBlenderLocally(
-            blenderBin,
-            sc.id,
-            sc.blender ?? {
-              engine: "CYCLES",
-              samples: 64,
-              durationSec: sc.durationSec,
-              fps: spec.fps,
-              width: spec.width,
-              height: spec.height,
-              outputKind: "mp4",
-              transparentBg: false,
-            },
-            workDir,
-            claimed.payload.assetUrlMap,
-            cfg.apiToken,
-            cfg.cloudUrl,
-          );
-          sc.mediaSrc = outFile;
-        }
-      }
-    }
-
-    const finalSpec = { ...spec, scenes };
+    // runRenderPipeline now executes Blender 3D scenes & overlays directly AFTER VO Beat-Sync using Metal GPU
+    const finalSpec = spec;
     const specPath = resolve(workDir, "video-spec.json");
     writeFileSync(specPath, JSON.stringify(finalSpec, null, 2));
 
@@ -336,7 +200,7 @@ export async function processClaimedRun(
           contactSheetR2Key,
           voR2Key,
           voAlignmentR2Key,
-          voTextHash: computeVoCacheKey(finalSpec),
+          voTextHash: computeVoCacheKey(finalSpec, brand),
         }),
       },
     );
