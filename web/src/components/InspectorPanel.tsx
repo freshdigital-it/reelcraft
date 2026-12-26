@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from "react";
 import { AlertTriangle, CheckCircle2, Play, Save, Sliders, Trash2, Volume2 } from "lucide-react";
 import type { Keyframe, OverlayLayer, RenderTarget, SceneSpec, VideoSpec } from "../../../src/types";
+import { pickStudioText, type StudioUiLang } from "../host-context";
 import type { JobDetail, StudioCapabilities } from "../types";
 import { BezierEditor } from "./BezierEditor";
 
 interface InspectorPanelProps {
+  lang?: StudioUiLang;
   job: JobDetail;
   capabilities?: StudioCapabilities;
   selectedScene: SceneSpec | null;
@@ -19,9 +21,11 @@ interface InspectorPanelProps {
   onOverrideGpu: () => void;
   onApprove: () => void;
   saving: boolean;
+  mobileMode?: "inspector" | "qc-render";
 }
 
 export const InspectorPanel: React.FC<InspectorPanelProps> = ({
+  lang = "id",
   job,
   capabilities,
   selectedScene,
@@ -36,9 +40,18 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onOverrideGpu,
   onApprove,
   saving,
+  mobileMode,
 }) => {
-  const [tab, setTab] = useState<"props" | "audio" | "qc">("props");
+  const [tab, setTab] = useState<"props" | "audio" | "qc">(
+    mobileMode === "qc-render" ? "qc" : "props",
+  );
   const [confirmGpuOverride, setConfirmGpuOverride] = useState(false);
+  const t = (idText: string, enText: string) => pickStudioText(lang, idText, enText);
+
+  useEffect(() => {
+    if (mobileMode === "qc-render") setTab("qc");
+    else if (mobileMode === "inspector" && tab === "qc") setTab("props");
+  }, [mobileMode, tab]);
 
   useEffect(() => {
     setConfirmGpuOverride(false);
@@ -65,17 +78,21 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
   return (
     <aside className="panel panel-right">
-      <div className="panel-tabs">
-        <button type="button" className={`tab-btn ${tab === "props" ? "active" : ""}`} onClick={() => setTab("props")}>
-          <Sliders size={14} /> Inspector
-        </button>
-        <button type="button" className={`tab-btn ${tab === "audio" ? "active" : ""}`} onClick={() => setTab("audio")}>
-          <Volume2 size={14} /> Audio & Copy
-        </button>
-        <button type="button" className={`tab-btn ${tab === "qc" ? "active" : ""}`} onClick={() => setTab("qc")}>
-          <CheckCircle2 size={14} /> QC
-        </button>
-      </div>
+      {mobileMode !== "qc-render" ? (
+        <div className="panel-tabs">
+          <button type="button" className={`tab-btn ${tab === "props" ? "active" : ""}`} onClick={() => setTab("props")}>
+            <Sliders size={14} aria-hidden="true" /> Inspector
+          </button>
+          <button type="button" className={`tab-btn ${tab === "audio" ? "active" : ""}`} onClick={() => setTab("audio")}>
+            <Volume2 size={14} aria-hidden="true" /> Audio & Copy
+          </button>
+          {!mobileMode ? (
+            <button type="button" className={`tab-btn ${tab === "qc" ? "active" : ""}`} onClick={() => setTab("qc")}>
+              <CheckCircle2 size={14} aria-hidden="true" /> QC
+            </button>
+          ) : null}
+        </div>
+      ) : null}
 
       <div className="panel-body">
         {tab === "props" && (
@@ -96,7 +113,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 </div>
                 <div className="row-2">
                   <div>
-                    <label className="field-label">Tipe Scene</label>
+                    <label className="field-label">{t("Tipe Scene", "Scene Type")}</label>
                     <select
                       className="select"
                       value={selectedScene.type}
@@ -114,7 +131,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     </select>
                   </div>
                   <div>
-                    <label className="field-label">Durasi (detik)</label>
+                    <label className="field-label">{t("Durasi (detik)", "Duration (sec)")}</label>
                     <input
                       type="number"
                       step="0.1"
@@ -129,7 +146,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 </div>
                 <div className="row-2">
                   <div>
-                    <label className="field-label">Transisi</label>
+                    <label className="field-label">{t("Transisi", "Transition")}</label>
                     <select
                       className="select"
                       value={selectedScene.transition}
@@ -274,7 +291,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
             {!selectedScene && !selectedOverlay ? (
               <div style={{ color: "var(--muted)", fontSize: 12 }}>
-                Pilih Scene atau Overlay di Timeline untuk mengedit properti dan keyframe.
+                {t(
+                  "Pilih Scene atau Overlay di Timeline untuk mengedit properti dan keyframe.",
+                  "Select a Scene or Overlay on the Timeline to edit properties and keyframes.",
+                )}
               </div>
             ) : null}
           </>
@@ -283,7 +303,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         {tab === "audio" && (
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             <div>
-              <label className="field-label">Hook Pembuka</label>
+              <label className="field-label">{t("Hook Pembuka", "Opening Hook")}</label>
               <input
                 className="input"
                 value={job.spec.hook.text}
@@ -293,7 +313,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               />
             </div>
             <div>
-              <label className="field-label">Naskah Voiceover</label>
+              <label className="field-label">{t("Naskah Voiceover", "Voiceover Script")}</label>
               <textarea
                 className="textarea"
                 style={{ minHeight: 110 }}
@@ -399,9 +419,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   </div>
                 </div>
               </>
-            ) : (
-              <div style={{ color: "var(--muted)", fontSize: 12 }}>Belum ada hasil render QC untuk job ini.</div>
-            )}
+              ) : (
+                <div style={{ color: "var(--muted)", fontSize: 12 }}>
+                  {t("Belum ada hasil render QC untuk job ini.", "No QC render result for this job yet.")}
+                </div>
+              )}
             {job.renderState.logs.length > 0 ? (
               <pre className="log-box">{job.renderState.logs.join("\n")}</pre>
             ) : null}
@@ -409,15 +431,15 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         )}
       </div>
 
-      <div
-        style={{
-          padding: 12,
-          borderTop: "1px solid var(--border)",
-          display: "flex",
-          flexDirection: "column",
-          gap: 8,
-        }}
-      >
+      {mobileMode === "inspector" ? (
+        <div className="inspector-footer">
+          <button type="button" className="btn btn-primary" onClick={onSaveSpec} disabled={saving}>
+            <Save size={14} aria-hidden="true" />{" "}
+            {saving ? t("Menyimpan...", "Saving...") : t("Simpan Perubahan", "Save Changes")}
+          </button>
+        </div>
+      ) : (
+        <div className="inspector-footer">
         {job.renderState.status === "waiting_for_runner" ? (
           <div className="hold-banner" role="status" aria-atomic="true">
             <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 700 }}>
@@ -458,7 +480,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 </div>
               )
             ) : (
-              <div style={{ fontSize: 11.5, color: "#78350f" }}>
+              <div className="hold-banner-note">
                 Hubungi Agency Admin untuk override RunPod Cloud GPU.
               </div>
             )}
@@ -483,7 +505,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         </div>
         <div className="row-2">
           <button type="button" className="btn" onClick={onSaveSpec} disabled={saving}>
-            <Save size={13} aria-hidden="true" /> Simpan Spec
+            <Save size={13} aria-hidden="true" /> {t("Simpan Spec", "Save Spec")}
           </button>
           <button
             type="button"
@@ -519,6 +541,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               : "Approve Video"}
         </button>
       </div>
+      )}
     </aside>
   );
 };

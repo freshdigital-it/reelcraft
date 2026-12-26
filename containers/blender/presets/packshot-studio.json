@@ -1,0 +1,28 @@
+{
+  "$comment": "ReelCraft Blender preset for commercial product packshot with transparent alpha background for Remotion compositing",
+  "engine": "CYCLES",
+  "device": "METAL",
+  "samples": 48,
+  "colorTransform": "AgX",
+  "width": 1080,
+  "height": 1920,
+  "fps": 30,
+  "transparentBg": true,
+  "preset": "turntable",
+  "frameStart": 1,
+  "frameEnd": 120,
+  "params": {
+    "accentHex": "#F59E0B",
+    "cameraDistance": 2.8,
+    "cameraElevationDeg": 10,
+    "orbitDegrees": 60,
+    "keyLightEnergy": 550,
+    "fillLightEnergy": 200,
+    "rimLightEnergy": 380
+  },
+  "qa": {
+    "previewScale": 0.5,
+    "contactSheetCellWidth": 512,
+    "keyframePercentages": [0, 33, 66, 100]
+  }
+}

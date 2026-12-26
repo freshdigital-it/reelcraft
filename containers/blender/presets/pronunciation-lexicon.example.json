@@ -1,0 +1,11 @@
+{
+  "$comment": "Template Pronunciation Lexicon JSON per client for ElevenLabs / VO normalizer before video/3D render (Gate 1 Audio-First)",
+  "client": "example-client",
+  "language": "id-ID",
+  "entries": [
+    { "term": "BMW", "spoken": "Bi Em Dabelyu", "note": "English acronym pronunciation" },
+    { "term": "Geely Coolray", "spoken": "Jili Kulrey", "note": "Automotive brand/model" },
+    { "term": "Hyrox", "spoken": "Hai-roks", "note": "Event brand" },
+    { "term": "Afraksi", "spoken": "A-frak-si", "note": "Dental clinical term" }
+  ]
+}

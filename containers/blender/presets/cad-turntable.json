@@ -1,0 +1,28 @@
+{
+  "$comment": "ReelCraft Blender preset for Build123d/CadQuery exported .glb mechanical part 360 turntable",
+  "engine": "CYCLES",
+  "device": "METAL",
+  "samples": 32,
+  "colorTransform": "AgX",
+  "width": 1280,
+  "height": 1280,
+  "fps": 30,
+  "transparentBg": false,
+  "preset": "turntable",
+  "frameStart": 1,
+  "frameEnd": 120,
+  "params": {
+    "accentHex": "#3B82F6",
+    "cameraDistance": 3.2,
+    "cameraElevationDeg": 22,
+    "orbitDegrees": 360,
+    "keyLightEnergy": 480,
+    "fillLightEnergy": 220,
+    "rimLightEnergy": 300
+  },
+  "qa": {
+    "previewScale": 0.5,
+    "contactSheetCellWidth": 512,
+    "keyframePercentages": [0, 25, 50, 75]
+  }
+}

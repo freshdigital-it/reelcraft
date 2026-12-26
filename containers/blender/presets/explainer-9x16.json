@@ -1,0 +1,28 @@
+{
+  "$comment": "ReelCraft Blender preset for 9:16 vertical 3D explainer scenes (EEVEE fast preview / CYCLES Metal final)",
+  "engine": "EEVEE",
+  "device": "METAL",
+  "samples": 24,
+  "colorTransform": "AgX",
+  "width": 1080,
+  "height": 1920,
+  "fps": 30,
+  "transparentBg": false,
+  "preset": "turntable",
+  "frameStart": 1,
+  "frameEnd": 90,
+  "params": {
+    "accentHex": "#14B8A6",
+    "cameraDistance": 3.4,
+    "cameraElevationDeg": 14,
+    "orbitDegrees": 35,
+    "keyLightEnergy": 420,
+    "fillLightEnergy": 160,
+    "rimLightEnergy": 280
+  },
+  "qa": {
+    "previewScale": 0.5,
+    "contactSheetCellWidth": 512,
+    "keyframePercentages": [0, 33, 66, 100]
+  }
+}

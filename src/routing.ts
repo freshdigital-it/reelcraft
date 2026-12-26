@@ -60,6 +60,8 @@ export function classifyRenderWorkload(spec: VideoSpec): WorkloadClassification 
   for (const sc of scenes) {
     if (sc.type === "blender-3d" || sc.blender) {
       const b = sc.blender ?? {
+        preset: "turntable" as const,
+        colorTransform: "AgX" as const,
         engine: "WORKBENCH" as const,
         samples: 16,
         durationSec: sc.durationSec,

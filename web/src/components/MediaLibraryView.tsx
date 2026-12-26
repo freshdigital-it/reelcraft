@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import type { SceneSpec } from "../../../src/types";
 import { mediaUrl, studioFetch } from "../api-base";
+import { pickStudioText, type StudioUiLang } from "../host-context";
 import type {
   AssetSegmentItem,
   AssetUsageItem,
@@ -22,9 +23,11 @@ import type {
 } from "../types";
 
 interface MediaLibraryViewProps {
+  lang?: StudioUiLang;
   clientSlug: string;
   capabilities: StudioCapabilities;
   hasActiveJob: boolean;
+  initialAutoDraftBrief?: string | null;
   onAddSceneToJob: (scene: SceneSpec) => void;
   onAutoDraftCreated: (jobId: string) => void;
   onNotify: (msg: string) => void;
@@ -40,13 +43,18 @@ interface CatalogStats {
 }
 
 export const MediaLibraryView: React.FC<MediaLibraryViewProps> = ({
+  lang = "id",
   clientSlug,
   capabilities,
   hasActiveJob,
+  initialAutoDraftBrief,
   onAddSceneToJob,
   onAutoDraftCreated,
   onNotify,
 }) => {
+  const t = (idText: string, enText: string) => pickStudioText(lang, idText, enText);
+  const formatAutoDraftSeed = (brief: string) =>
+    `${t("Variasi kreatif segar dari", "Fresh creative variation from")}: ${brief}`;
   const [query, setQuery] = useState("");
   const [mediaKind, setMediaKind] = useState<"" | "video" | "photo">("");
   const [unusedOnly, setUnusedOnly] = useState(false);
@@ -63,10 +71,20 @@ export const MediaLibraryView: React.FC<MediaLibraryViewProps> = ({
   const [segments, setSegments] = useState<AssetSegmentItem[]>([]);
   const [usageHistory, setUsageHistory] = useState<AssetUsageItem[]>([]);
 
-  const [showAutoDraft, setShowAutoDraft] = useState(false);
-  const [draftBrief, setDraftBrief] = useState("");
-  const [draftForAds, setDraftForAds] = useState(false);
+  const [showAutoDraft, setShowAutoDraft] = useState(() => Boolean(initialAutoDraftBrief));
+  const [draftBrief, setDraftBrief] = useState(() =>
+    initialAutoDraftBrief ? formatAutoDraftSeed(initialAutoDraftBrief) : "",
+  );
+  const [draftForAds, setDraftForAds] = useState(() => Boolean(initialAutoDraftBrief));
   const [drafting, setDrafting] = useState(false);
+
+  useEffect(() => {
+    if (initialAutoDraftBrief) {
+      setShowAutoDraft(true);
+      setDraftBrief(formatAutoDraftSeed(initialAutoDraftBrief));
+      setDraftForAds(true);
+    }
+  }, [initialAutoDraftBrief, lang]);
 
   const fetchCatalog = useCallback(async () => {
     if (!clientSlug) return;
@@ -297,7 +315,7 @@ export const MediaLibraryView: React.FC<MediaLibraryViewProps> = ({
 
       <div className="filter-bar">
         <div className="search-box">
-          <Search size={14} color="#475569" aria-hidden="true" />
+          <Search size={14} style={{ color: "var(--muted)" }} aria-hidden="true" />
           <input
             className="search-input"
             value={query}

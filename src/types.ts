@@ -15,9 +15,12 @@ export type Keyframe = z.infer<typeof KeyframeSchema>;
 
 export const BlenderSpecSchema = z.object({
   sceneSrc: z.string().optional(),
+  modelSrc: z.string().optional(),
   scriptSrc: z.string().optional(),
-  engine: z.enum(["WORKBENCH", "EEVEE", "CYCLES"]).default("WORKBENCH"),
-  samples: z.number().int().positive().default(16),
+  preset: z.enum(["turntable", "exploded-layers", "badge-3d", "custom"]).default("turntable"),
+  colorTransform: z.enum(["AgX", "Filmic", "Standard"]).default("AgX"),
+  engine: z.enum(["WORKBENCH", "EEVEE", "CYCLES"]).default("EEVEE"),
+  samples: z.number().int().positive().default(32),
   durationSec: z.number().positive().default(3),
   fps: z.number().int().positive().default(30),
   width: z.number().int().positive().default(1080),
@@ -34,8 +37,15 @@ export type BlenderSpec = z.infer<typeof BlenderSpecSchema>;
 export const RenderTargetSchema = z.enum(["auto", "cloudflare", "local-mac", "cloud-gpu"]);
 export type RenderTarget = z.infer<typeof RenderTargetSchema>;
 
+export const CropAnchorSchema = z.enum(["center", "bottom", "top"]);
+export type CropAnchor = z.infer<typeof CropAnchorSchema>;
+
+const SafeIdSchema = z
+  .string()
+  .regex(/^[a-zA-Z0-9_-]{1,64}$/, "id must be 1-64 alphanumeric/dash/underscore characters");
+
 export const SceneSchema = z.object({
-  id: z.string().min(1),
+  id: SafeIdSchema,
   type: z.enum([
     "footage",
     "motion-card",
@@ -45,13 +55,19 @@ export const SceneSchema = z.object({
     "before-after",
     "blender-3d",
   ]),
-  durationSec: z.number().positive(),
+  durationSec: z.number().positive().default(4),
+  voText: z.string().min(1).optional(),
   mediaSrc: z.string().optional(),
   clipStartSec: z.number().min(0).default(0),
   secondarySrc: z.string().optional(),
   secondaryClipStartSec: z.number().min(0).default(0),
+  cropAnchor: CropAnchorSchema.optional(),
+  safeZoom: z.number().min(1).max(1.15).optional(),
+  defects: z.array(z.string()).optional(),
+  subjectCluster: z.string().optional(),
   blender: BlenderSpecSchema.optional(),
   headline: z.string().optional(),
+  calloutDurationSec: z.number().positive().optional(),
   body: z.string().optional(),
   badge: z.string().optional(),
   transition: z.enum(["none", "fade", "slide-left", "zoom"]).default("fade"),
@@ -62,13 +78,14 @@ export const SceneSchema = z.object({
 export type SceneSpec = z.infer<typeof SceneSchema>;
 
 export const OverlayLayerSchema = z.object({
-  id: z.string().min(1),
-  kind: z.enum(["lower-third", "badge", "pip-image", "callout"]),
+  id: SafeIdSchema,
+  kind: z.enum(["lower-third", "badge", "pip-image", "pip-3d", "callout"]),
   startSec: z.number().min(0),
   durationSec: z.number().positive(),
   title: z.string().optional(),
   subtitle: z.string().optional(),
   mediaSrc: z.string().optional(),
+  blender: BlenderSpecSchema.optional(),
   x: z.number().default(0),
   y: z.number().default(0),
   scale: z.number().positive().default(1),
@@ -104,6 +121,9 @@ export const AudioMixSchema = z.object({
   sfx: z.array(SfxItemSchema).default([]),
 });
 
+export const SubjectScopeSchema = z.enum(["single", "compilation"]);
+export type SubjectScope = z.infer<typeof SubjectScopeSchema>;
+
 export const VideoSpecSchema = z.object({
   jobId: z
     .string()
@@ -113,6 +133,9 @@ export const VideoSpecSchema = z.object({
     .string()
     .regex(/^[a-zA-Z0-9_-]{1,64}$/)
     .optional(),
+  subjectScope: SubjectScopeSchema.optional(),
+  format: z.enum(["reels", "story_video", "meta_ad"]).optional(),
+  captionText: z.string().optional(),
   renderTarget: RenderTargetSchema.optional(),
   template: z
     .enum(["SceneComposer", "ReelsShowcase", "ReelsBeforeAfter", "ReelsListicle"])
@@ -120,7 +143,7 @@ export const VideoSpecSchema = z.object({
   fps: z.number().int().positive().default(30),
   width: z.number().int().positive().default(1080),
   height: z.number().int().positive().default(1920),
-  // v2 scene-based storyboard (preferred)
+  // v2/v3 scene-based storyboard (preferred)
   scenes: z.array(SceneSchema).optional(),
   // v1 legacy clips array (auto-converted to footage scenes when scenes[] is omitted)
   clips: z.array(ClipSchema).optional(),
@@ -130,26 +153,36 @@ export const VideoSpecSchema = z.object({
     durationSec: z.number().positive().default(2.5),
   }),
   outro: z.object({
-    bgImage: z.string().min(1, "Outro requires real client visual (no plain black)"),
+    bgImage: z.string().default(""),
+    cropAnchor: CropAnchorSchema.default("center"),
+    safeZoom: z.number().min(1).max(1.15).default(1),
+    defects: z.array(z.string()).optional(),
+    subjectCluster: z.string().optional(),
     headline: z.string().min(1),
     ctaText: z.string().optional(),
     durationSec: z.number().positive().default(3.5),
   }),
-  vo: z.object({
-    text: z.string().min(1),
-    voiceId: z.string().optional(),
-    audioSrc: z.string().optional(),
-    alignmentJson: z.string().optional(),
-    pronunciationFixes: z.record(z.string()).optional(),
-  }),
+  vo: z
+    .object({
+      text: z.string().default(""),
+      voiceId: z.string().optional(),
+      preset: z.string().optional(),
+      modelId: z.string().optional(),
+      languageCode: z.string().optional(),
+      audioSrc: z.string().optional(),
+      alignmentJson: z.string().optional(),
+      pronunciationFixes: z.record(z.string()).optional(),
+      skipAsrGate: z.boolean().optional(),
+    })
+    .default({ text: "" }),
   audio: AudioMixSchema.optional(),
   subtitle: z
     .object({
-      maxWordsPerChunk: z.number().int().min(2).max(8).default(5),
+      maxWordsPerChunk: z.number().int().min(2).max(8).default(4),
       highlightColor: z.string().optional(),
       yOffset: z.number().default(0),
     })
-    .default({ maxWordsPerChunk: 5, yOffset: 0 }),
+    .default({ maxWordsPerChunk: 4, yOffset: 0 }),
   listItems: z
     .array(
       z.object({
@@ -180,11 +213,87 @@ export const AuditRuleSchema = z.object({
 
 export type AuditRule = z.infer<typeof AuditRuleSchema>;
 
+export const VoicePresetSchema = z.object({
+  voiceId: z.string().optional(),
+  modelId: z.string().default("eleven_turbo_v2_5"),
+  languageCode: z.string().optional().default("id"),
+  stability: z.number().min(0).max(1).default(0.35),
+  similarityBoost: z.number().min(0).max(1).default(0.82),
+  style: z.number().min(0).max(1).default(0),
+  speed: z.number().min(0.7).max(1.2).default(1.04),
+  useSpeakerBoost: z.boolean().default(true),
+});
+
+export type VoicePreset = z.infer<typeof VoicePresetSchema>;
+
+export const ProductFactRuleSchema = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1),
+  matchTerms: z.array(z.string().min(1)).min(1),
+  excludeIfAlsoMatches: z.array(z.string()).default([]),
+  forbiddenCooccurringPatterns: z
+    .array(
+      z.object({
+        pattern: z.string().min(1),
+        flags: z.string().default("i"),
+        reason: z.string().min(1),
+      }),
+    )
+    .default([]),
+});
+
+export type ProductFactRule = z.infer<typeof ProductFactRuleSchema>;
+
+export const CopyPolicySchema = z.object({
+  forbidEmDash: z.boolean().default(true),
+  forbidEnDash: z.boolean().default(false),
+  forbiddenPatterns: z
+    .array(
+      z.object({
+        id: z.string().min(1),
+        pattern: z.string().min(1),
+        flags: z.string().default("i"),
+        reason: z.string().min(1),
+      }),
+    )
+    .default([]),
+});
+
+export type CopyPolicy = z.infer<typeof CopyPolicySchema>;
+
+export const VisualPolicySchema = z.object({
+  forbidOverlaySubtitle: z.boolean().default(true),
+  forbidDarkMotionCards: z.boolean().default(false),
+  forbidHookCalloutOverlap: z.boolean().default(true),
+  blender3dMode: z.enum(["full", "full_except_hook_outro", "disabled"]).default("full"),
+  defaultSubjectScope: SubjectScopeSchema.default("single"),
+  requireBeatSyncVo: z.boolean().default(false),
+  requireAsrGate: z.boolean().default(true),
+  requireVisionCritic: z.boolean().default(false),
+  edgeDefectAutoCrop: z
+    .object({
+      defectTags: z.array(z.string()).default(["has_ac_unit"]),
+      filePatterns: z.array(z.string()).default([]),
+      cropAnchor: CropAnchorSchema.default("bottom"),
+      safeZoom: z.number().min(1).max(1.15).default(1.14),
+    })
+    .optional(),
+});
+
+export type VisualPolicy = z.infer<typeof VisualPolicySchema>;
+
 export const BrandKitSchema = z.object({
   slug: z.string().min(1),
   name: z.string().min(1),
+  locale: z.enum(["id", "en"]).default("id"),
   googleDriveFolderId: z.string().min(1).optional(),
   auditRules: z.array(AuditRuleSchema).optional(),
+  pronunciationLexicon: z.record(z.string()).optional(),
+  defaultVoicePreset: z.string().optional(),
+  voicePresets: z.record(VoicePresetSchema).optional(),
+  productCatalog: z.array(ProductFactRuleSchema).optional(),
+  copyPolicies: CopyPolicySchema.optional(),
+  visualPolicy: VisualPolicySchema.optional(),
   primaryColor: z.string().default("#BC1F2D"),
   accentColor: z.string().default("#E53945"),
   backgroundColor: z.string().default("#111113"),
@@ -196,6 +305,31 @@ export const BrandKitSchema = z.object({
 });
 
 export type BrandKit = z.infer<typeof BrandKitSchema>;
+
+export const StaticSlideSpecSchema = z.object({
+  id: z.string().min(1),
+  headline: z.string().min(1),
+  eyebrow: z.string().optional(),
+  subtitle: z.string().optional(),
+  body: z.string().optional(),
+  ctaText: z.string().optional(),
+  hasWhatsappLogo: z.boolean().optional(),
+  mediaSrc: z.string().optional(),
+  subjectCluster: z.string().optional(),
+  defects: z.array(z.string()).optional(),
+  safeZoom: z.number().min(1).max(1.15).default(1),
+});
+
+export const StaticDesignSpecSchema = z.object({
+  jobId: z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/),
+  client: z.string().min(1),
+  format: z.enum(["feed", "carousel", "story_graphic", "meta_ad_static"]),
+  subjectScope: SubjectScopeSchema.optional(),
+  captionText: z.string().optional(),
+  slides: z.array(StaticSlideSpecSchema).min(1),
+});
+
+export type StaticDesignSpec = z.infer<typeof StaticDesignSpecSchema>;
 
 export const AssetCurationPatchSchema = z.object({
   approvedForAds: z.boolean().optional(),
@@ -270,3 +404,59 @@ export interface SubtitleChunk {
   endSec: number;
   words: WordTiming[];
 }
+
+export const GateKeySchema = z.enum(["vo", "contact_sheet", "final_qc"]);
+export type GateKey = z.infer<typeof GateKeySchema>;
+
+export const GateStatusSchema = z.enum(["pending", "in_review", "approved", "rejected"]);
+export type GateStatus = z.infer<typeof GateStatusSchema>;
+
+export const GateDecisionSchema = z.object({
+  status: z.enum(["pending", "in_review", "approved", "rejected"]),
+  note: z.string().max(1000).optional(),
+  artifactR2Key: z.string().max(512).optional(),
+  artifactHash: z.string().max(128).optional(),
+});
+export type GateDecisionInput = z.infer<typeof GateDecisionSchema>;
+
+export interface JobGateRecord {
+  jobId: string;
+  gateKey: GateKey;
+  status: GateStatus;
+  artifactR2Key: string | null;
+  artifactHash: string | null;
+  reviewerUserId: string | null;
+  reviewerEmail: string | null;
+  note: string | null;
+  decidedAt: string | null;
+  updatedAt: string;
+}
+
+export const PronunciationEntrySchema = z.object({
+  term: z.string().trim().min(1).max(120),
+  spoken: z.string().trim().min(1).max(200),
+  languageCode: z.string().trim().min(2).max(16).default("id-ID"),
+  note: z.string().trim().max(300).optional(),
+});
+export type PronunciationEntryInput = z.infer<typeof PronunciationEntrySchema>;
+
+export const BlenderPresetQaSchema = z.object({
+  previewScale: z.number().min(0.1).max(1).default(0.5),
+  contactSheetCellWidth: z.number().int().min(128).max(1024).default(512),
+  keyframePercentages: z.array(z.number().min(0).max(100)).min(1).max(9).default([0, 33, 66, 100]),
+});
+
+export const BlenderPresetConfigSchema = BlenderSpecSchema.extend({
+  device: z.enum(["METAL", "CUDA", "OPTIX", "CPU"]).default("METAL"),
+  qa: BlenderPresetQaSchema.optional(),
+});
+export type BlenderPresetConfig = z.infer<typeof BlenderPresetConfigSchema>;
+
+export const BlenderPresetInputSchema = z.object({
+  slug: z.string().regex(/^[a-z0-9][a-z0-9_-]{1,62}$/, "slug must be lowercase alphanumeric/dash/underscore"),
+  name: z.string().trim().min(2).max(100),
+  description: z.string().trim().max(400).optional(),
+  config: BlenderPresetConfigSchema,
+});
+export type BlenderPresetInput = z.infer<typeof BlenderPresetInputSchema>;
+
