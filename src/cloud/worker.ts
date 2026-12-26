@@ -64,7 +64,22 @@ export default {
 
     if (env.ASSETS) {
       const assetResp = await env.ASSETS.fetch(request);
-      return withStudioAssetCaching(url.pathname, assetResp);
+      const resp = withStudioAssetCaching(url.pathname, assetResp);
+      const contentType = (resp.headers.get("Content-Type") ?? "").toLowerCase();
+      const basePathHeader = request.headers.get("X-Studio-Base-Path")?.trim();
+      const isProxied =
+        request.headers.has("X-Studio-Auth-Context") || Boolean(basePathHeader);
+      if (isProxied && contentType.includes("text/html")) {
+        const prefix = (basePathHeader || "/studio").replace(/\/+$/, "");
+        const rawHtml = await resp.text();
+        const rewritten = rawHtml
+          .replace(/(src|href)="\/assets\//g, `$1="${prefix}/assets/`)
+          .replace(/(src|href)="\.\/assets\//g, `$1="${prefix}/assets/`);
+        const headers = new Headers(resp.headers);
+        headers.delete("Content-Length");
+        return new Response(rewritten, { status: resp.status, statusText: resp.statusText, headers });
+      }
+      return resp;
     }
     return new Response("ReelCraft Cloud Worker", { status: 200 });
   },

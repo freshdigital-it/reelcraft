@@ -5,7 +5,7 @@ import { defineConfig } from "vite";
 
 export default defineConfig({
   root: resolve(__dirname),
-  base: "./",
+  base: "/",
   plugins: [tailwindcss(), react()],
   server: {
     port: 5173,
