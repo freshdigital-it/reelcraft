@@ -1,6 +1,6 @@
 # PRODUCT.md (ReelCraft)
 
-Kontrak produk kanonik untuk **ReelCraft Web Studio & 3D Motion Workflow** (`CU-z8tj1jbwa3`).
+Kontrak produk kanonik untuk **ReelCraft Web Studio & 3D Motion Workflow**.
 
 ## 1. Posisi Produk
 
@@ -9,7 +9,7 @@ ReelCraft adalah platform otomasi video hibrida (**FFmpeg + Remotion + Blender**
 - **Model Interaksi:** Hybrid AI-First Studio. Agent membuat draft (VO, storyboard JSON, scene Blender modular). Manusia memakai Web Studio untuk review Gate 1 (VO), Gate 2 (3D Contact Sheet), polish timeline/3D, lalu approve dan export.
 - **Mode Deployment:**
   - **Standalone (`/`):** Autentikasi D1 (email/password, Google OAuth, 2FA TOTP), multi-workspace RBAC, API key (`rc_...`).
-  - **Trusted-Proxy Embed (`/studio/`):** Di-proxy oleh host portal (`reporting-freshdigital` / `reksa-marketing`) dengan HMAC `X-Studio-Auth-*`, meta `studio-ui-context`, dan host theme tokens (`--primary`, `--accent`, `--font`).
+  - **Trusted-Proxy Embed (`/studio/`):** Di-proxy oleh host portal eksternal dengan HMAC `X-Studio-Auth-*`, meta `studio-ui-context`, dan host theme tokens (`--primary`, `--accent`, `--font`).
 
 ## 2. Arsitektur Routing (React Router v7, basename-friendly `/` & `/studio/`)
 

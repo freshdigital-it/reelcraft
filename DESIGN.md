@@ -1,13 +1,13 @@
 # DESIGN.md (ReelCraft Web Studio)
 
-Arah visual dan standar UI/UX untuk perombakan **ReelCraft Web Studio** (`CU-z8tj1jbwa3`).
+Arah visual dan standar UI/UX untuk **ReelCraft Web Studio**.
 
 ## 1. Arah Estetika
 
 - **Tema Utama:** Dark-first Pro-Studio (referensi rasa: Linear x NLE modern), dengan dukungan penuh **Light Mode** dan sinkronisasi tema/bahasa (`id` / `en`) dari host portal.
 - **Stack Styling:** Tailwind CSS v4 dengan design tokens `oklch` dan komponen primitif lokal di `web/src/design-system/primitives/`. Menggantikan CSS monolitik `web/src/styles.css` (1.654 LOC).
 
-## 2. Host Token Compatibility (`reporting-freshdigital` / `reksa-marketing`)
+## 2. Host Token Compatibility (Trusted-Proxy Portal)
 
 Saat di-embed lewat reverse proxy `/studio/`, host menyuntikkan `<style id="studio-host-tokens">` yang menimpa:
 - `--primary`

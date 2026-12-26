@@ -37,7 +37,7 @@ export function isRemoteRef(src: string): boolean {
 
 /**
  * Infers subject/project cluster name from an asset path or explicit override.
- * Example: "/.../Spectrum/B&A Toyota Voxy/IMG_7422.MOV" -> "b&a toyota voxy"
+ * Example: "/.../DemoClient/Product-Showcase/IMG_7422.MOV" -> "product-showcase"
  */
 export function inferSubjectCluster(mediaSrc?: string, explicitCluster?: string): string | null {
   if (explicitCluster && explicitCluster.trim()) {

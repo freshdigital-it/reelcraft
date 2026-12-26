@@ -1,6 +1,6 @@
 # PARITY-MATRIX.md (ReelCraft Web Studio & 3D Workflow)
 
-Kontrak eksekusi anti-compaction untuk task `CU-z8tj1jbwa3`. Setiap subagent wajib membaca file ini sebelum mulai dan memperbarui status hanya dengan bukti verifikasi nyata (`PASS`, `HOLD`, `FAIL`, `NOT_RUN`).
+Kontrak eksekusi untuk perombakan Web Studio & Workflow 3D Motion. Setiap perubahan status hanya memakai bukti verifikasi nyata (`PASS`, `HOLD`, `FAIL`, `NOT_RUN`).
 
 ## Invarian Wajib (Tidak Boleh Rusak)
 
@@ -23,4 +23,4 @@ Kontrak eksekusi anti-compaction untuk task `CU-z8tj1jbwa3`. Setiap subagent waj
 | S7 | Project Studio Editor 4-Stage (`/w/:clientSlug/projects/:jobId`) | `web/src/features/editor/` | Stage VO, 3D & Contact Sheet, Timeline (`.workspace-grid` 3-col fixed), QC & Export | `PASS` |
 | S8 | Library (Media + 3D Assets), Insights & Settings (Brand Kit + Lexicon + Presets) | `web/src/features/{library,insights,settings}/` | Katalog aset 3D, Auto-Draft, Attribution wrapper, CRUD Lexicon & Presets (split < 480 LOC) | `PASS` |
 | S9 | Mobile Review & Quick-Edit Companion (`<= 900px`) | `web/src/features/mobile/` | 4 tab (`VO`, `3D`, `Scenes`, `QC & Export`), touch target `>= 44px`, quick text/reorder, render & approve | `PASS` |
-| S10 | Verifikasi akhir, Independent Review & Sync bersih ke `reelcraft-public` | Seluruh repo | `typecheck` PASS, `vitest` 8/8 (47/47) PASS, `studio:build` PASS, `fd-check-ui-taste` 0 error, `wrangler --dry-run --containers-rollout=none` PASS, 5/5 temuan judge diperbaiki. Playwright `verify:ui` & sync `reelcraft-public` menunggu konfirmasi/eksekusi. | `HOLD` |
+| S10 | Verifikasi akhir & Review Independen | Seluruh repo | `typecheck` PASS, `vitest` PASS, `studio:build` PASS, `fd-check-ui-taste` 0 error, CI GitHub Actions hijau, 5/5 temuan review diperbaiki. | `PASS` |

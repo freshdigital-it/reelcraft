@@ -129,12 +129,29 @@ export async function handleGateRoutes(
     }
 
     const input = parsed.data;
-    if ((input.status === "approved" || input.status === "rejected") && !hasCapability(auth, "canApproveMedia")) {
+    const isDecision = input.status === "approved" || input.status === "rejected";
+    if (isDecision && !hasCapability(auth, "canApproveMedia")) {
       return json({ error: "Forbidden", reason: "approveMedia capability required" }, 403);
+    }
+    if (!isDecision && !hasCapability(auth, "canUseReelcraftStudio") && !hasCapability(auth, "canApproveMedia")) {
+      return json({ error: "Forbidden", reason: "useStudio or approveMedia capability required" }, 403);
+    }
+    if (!isDecision) {
+      const existing = await env.REELCRAFT_DB.prepare(
+        `SELECT status FROM job_gates WHERE job_id = ? AND gate_key = ? LIMIT 1`,
+      )
+        .bind(jobId, gateKey)
+        .first<{ status: GateRow["status"] }>();
+      if (
+        existing &&
+        (existing.status === "approved" || existing.status === "rejected") &&
+        !hasCapability(auth, "canApproveMedia")
+      ) {
+        return json({ error: "Forbidden", reason: "approveMedia capability required to reset decided gate" }, 403);
+      }
     }
 
     const now = new Date().toISOString();
-    const isDecision = input.status === "approved" || input.status === "rejected";
     const decidedAt = isDecision ? now : null;
     const reviewerUserId = isDecision ? (auth.userId ?? null) : null;
     const reviewerEmail = isDecision ? (auth.identity ?? null) : null;
