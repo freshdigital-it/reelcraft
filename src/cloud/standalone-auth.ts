@@ -129,9 +129,52 @@ export async function verifyPassword(password: string, expectedHash: string, sal
 
 // --- TOTP Secret Encryption at Rest (AES-GCM; requires dedicated TOTP_ENCRYPTION_KEY, fail-closed) ---
 
-async function deriveAesKey(rawSecret: string): Promise<CryptoKey> {
-  const keyBytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`rc-totp:${rawSecret}`));
+async function deriveAesKey(rawSecret: string, domain = "rc-totp"): Promise<CryptoKey> {
+  const keyBytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${domain}:${rawSecret}`));
   return crypto.subtle.importKey("raw", keyBytes, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+}
+
+function resolveIntegrationEncryptionKey(env: CloudEnv): string {
+  const keySource =
+    env.INTEGRATION_ENCRYPTION_KEY?.trim() || env.TOTP_ENCRYPTION_KEY?.trim() || "";
+  if (keySource.length >= 16) return keySource;
+  if (env.ALLOW_DEV_NO_AUTH === "true") {
+    return "reelcraft-dev-only-integration-key-32b";
+  }
+  throw new Error(
+    "INTEGRATION_ENCRYPTION_KEY (or TOTP_ENCRYPTION_KEY, min 16 chars) must be configured to encrypt integration secrets",
+  );
+}
+
+export async function encryptIntegrationSecret(secret: string, env: CloudEnv): Promise<string> {
+  const keySource = resolveIntegrationEncryptionKey(env);
+  const aesKey = await deriveAesKey(keySource, "rc-integration-secret");
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const cipher = await crypto.subtle.encrypt(
+    { name: "AES-GCM", iv },
+    aesKey,
+    new TextEncoder().encode(secret),
+  );
+  return `aesgcm:${base64UrlEncode(iv)}.${base64UrlEncode(new Uint8Array(cipher))}`;
+}
+
+export async function decryptIntegrationSecret(stored: string, env: CloudEnv): Promise<string> {
+  if (!stored.startsWith("aesgcm:")) {
+    // Legacy plaintext fallback for rows created prior to encryption enforcement
+    return stored;
+  }
+  const keySource = resolveIntegrationEncryptionKey(env);
+  const [ivB64, ctB64] = stored.slice("aesgcm:".length).split(".");
+  if (!ivB64 || !ctB64) {
+    throw new Error("Malformed encrypted integration secret");
+  }
+  const aesKey = await deriveAesKey(keySource, "rc-integration-secret");
+  const plainBuf = await crypto.subtle.decrypt(
+    { name: "AES-GCM", iv: base64UrlDecode(ivB64) as BufferSource },
+    aesKey,
+    base64UrlDecode(ctB64) as BufferSource,
+  );
+  return new TextDecoder().decode(plainBuf);
 }
 
 export async function encryptTotpSecret(secret: string, env: CloudEnv): Promise<string> {
@@ -686,15 +729,13 @@ export async function exchangeGoogleOAuthCallback(
     if (env.ALLOW_PUBLIC_SIGNUP === "false") {
       throw new Error("Public registration is disabled on this deployment");
     }
-    const userCount = await env.REELCRAFT_DB.prepare(`SELECT COUNT(*) as cnt FROM users`).first<{ cnt: number }>();
-    const isFirstUser = (userCount?.cnt ?? 0) === 0;
     const userId = `usr_${crypto.randomUUID()}`;
     await env.REELCRAFT_DB.prepare(
       `INSERT INTO users (
         user_id, email, display_name, password_hash, password_salt, is_platform_admin, created_at, updated_at
-      ) VALUES (?, ?, ?, NULL, NULL, ?, ?, ?)`,
+      ) VALUES (?, ?, ?, NULL, NULL, 0, ?, ?)`,
     )
-      .bind(userId, normalizedEmail, displayName, isFirstUser ? 1 : 0, now, now)
+      .bind(userId, normalizedEmail, displayName, now, now)
       .run();
     user = await env.REELCRAFT_DB.prepare(`SELECT * FROM users WHERE user_id = ?`)
       .bind(userId)

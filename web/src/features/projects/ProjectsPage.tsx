@@ -96,6 +96,15 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({ lang }) => {
 
   const isLoading = previewState === "loading" || jobsQuery.isLoading;
   const isError = previewState === "error" || jobsQuery.isError;
+  const kpiUnavailable = isLoading || isError;
+  const lastSyncLabel = jobsQuery.dataUpdatedAt
+    ? new Date(jobsQuery.dataUpdatedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+    : null;
+  const errorMeta = isError
+    ? lastSyncLabel
+      ? t(`Sync gagal (${lastSyncLabel})`, `Sync failed (${lastSyncLabel})`)
+      : t("Data belum tersinkron", "Not synced")
+    : undefined;
 
   return (
     <div className="mx-auto flex w-full max-w-[1320px] flex-col gap-4 px-4 py-4 md:px-6 md:py-5">
@@ -115,26 +124,29 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({ lang }) => {
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
         <KpiCard
           label={t("Total Project", "Total Projects")}
-          value={isLoading ? "-" : counts.all}
+          value={kpiUnavailable ? "-" : counts.all}
+          meta={errorMeta}
           active={activeStage === "all"}
           onClick={() => setStageFilter("all")}
         />
         <KpiCard
           label={t("Menunggu Gate", "Gate Queue")}
-          value={isLoading ? "-" : counts.vo_review + counts.contact_sheet}
-          meta={`${counts.vo_review} VO, ${counts.contact_sheet} 3D`}
+          value={kpiUnavailable ? "-" : counts.vo_review + counts.contact_sheet}
+          meta={errorMeta ?? `${counts.vo_review} VO, ${counts.contact_sheet} 3D`}
           active={activeStage === "vo_review" || activeStage === "contact_sheet"}
           onClick={() => setStageFilter(counts.vo_review > 0 ? "vo_review" : "contact_sheet")}
         />
         <KpiCard
           label="QC Ready"
-          value={isLoading ? "-" : counts.qc_ready}
+          value={kpiUnavailable ? "-" : counts.qc_ready}
+          meta={errorMeta}
           active={activeStage === "qc_ready"}
           onClick={() => setStageFilter("qc_ready")}
         />
         <KpiCard
           label="Approved"
-          value={isLoading ? "-" : counts.approved}
+          value={kpiUnavailable ? "-" : counts.approved}
+          meta={errorMeta}
           active={activeStage === "approved"}
           onClick={() => setStageFilter("approved")}
         />

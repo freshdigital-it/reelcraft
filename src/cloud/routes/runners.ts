@@ -1,5 +1,7 @@
 import { isInternalSuperAdmin, type AuthContext } from "../auth.js";
 import type { CloudEnv } from "../env.js";
+import { decryptIntegrationSecret } from "../standalone-auth.js";
+import { deliverMp4AndNotifyWebhook } from "../webhooks.js";
 import {
   forbiddenResponse,
   getRunnerAvailability,
@@ -7,6 +9,7 @@ import {
   logEvent,
   mimeFromKey,
   putResponseBodyToR2,
+  type JobRow,
   type RenderRunRow,
   type RunnerRow,
 } from "./shared.js";
@@ -202,7 +205,7 @@ export async function handleRunnerRoutes(
       .bind(body.ok ? "done" : "error", body.error ?? null, now, runId)
       .run();
 
-    await env.REELCRAFT_DB.prepare(
+    const updateRes = await env.REELCRAFT_DB.prepare(
       `UPDATE jobs SET
         render_status = ?,
         render_error = ?,
@@ -214,7 +217,7 @@ export async function handleRunnerRoutes(
         vo_alignment_r2_key = COALESCE(?, vo_alignment_r2_key),
         vo_text_hash = COALESCE(?, vo_text_hash),
         updated_at = ?
-       WHERE job_id = ?`,
+       WHERE job_id = ? AND (active_run_id = ? OR active_run_id IS NULL)`,
     )
       .bind(
         body.ok ? "done" : "error",
@@ -228,8 +231,61 @@ export async function handleRunnerRoutes(
         body.voTextHash ?? null,
         now,
         run.job_id,
+        runId,
       )
       .run();
+
+    const stale = (updateRes.meta?.changes ?? 0) === 0;
+    if (stale) {
+      logEvent("render.completed_stale_ignored", { runId, jobId: run.job_id, ok: body.ok });
+      return jsonResponse({ ok: true, stale: true, status: body.ok ? "done" : "error" });
+    }
+
+    if (!body.ok) {
+      const job = await env.REELCRAFT_DB.prepare(`SELECT * FROM jobs WHERE job_id = ?`)
+        .bind(run.job_id)
+        .first<JobRow>();
+      if (job) {
+        let wsWebhookUrl: string | null = null;
+        let wsWebhookSecret: string | null = null;
+        try {
+          const integ = await env.REELCRAFT_DB.prepare(
+            `SELECT webhook_url, webhook_secret FROM workspace_integrations WHERE workspace_slug = ?`,
+          )
+            .bind(job.client_slug)
+            .first<{ webhook_url: string | null; webhook_secret: string | null }>();
+          wsWebhookUrl = integ?.webhook_url ?? null;
+          wsWebhookSecret = integ?.webhook_secret
+            ? await decryptIntegrationSecret(integ.webhook_secret, env)
+            : null;
+        } catch {
+          // Optional migration 0003 table
+        }
+        const callbackUrl = job.webhook_url || wsWebhookUrl;
+        const webhookSecret = wsWebhookSecret || (callbackUrl ? env.STUDIO_WEBHOOK_SECRET : null) || null;
+        if (callbackUrl) {
+          try {
+            await deliverMp4AndNotifyWebhook({
+              sourceBucket: env.REELCRAFT_BUCKET,
+              event: "render.failed",
+              jobId: job.job_id,
+              workspaceSlug: job.client_slug,
+              externalTaskId: job.content_task_id,
+              fileName: `${job.job_id}.mp4`,
+              errorMessage: body.error ?? "Render failed on runner",
+              callbackUrl,
+              webhookSecret,
+            });
+          } catch (err) {
+            logEvent("render.failed_webhook_error", {
+              runId,
+              jobId: run.job_id,
+              error: err instanceof Error ? err.message : String(err),
+            });
+          }
+        }
+      }
+    }
 
     logEvent("render.completed", { runId, jobId: run.job_id, ok: body.ok });
     return jsonResponse({ ok: true, status: body.ok ? "done" : "error" });

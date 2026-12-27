@@ -4,6 +4,7 @@ import {
   BookOpen,
   CheckCircle2,
   ExternalLink,
+  Loader2,
   Volume2,
   XCircle,
 } from "lucide-react";
@@ -21,8 +22,10 @@ import {
 } from "../../design-system/primitives";
 import { pickStudioText, type StudioUiLang } from "../../host-context";
 import {
+  useGenerateVoMutation,
   useLexiconQuery,
   useUpdateGateMutation,
+  type GenerateVoResult,
 } from "../../queries/studio-queries";
 import { useEditorStore } from "../../stores/editor-store";
 import type { JobDetail, StudioCapabilities } from "../../types";
@@ -50,11 +53,22 @@ export const VoGateStage: React.FC<VoGateStageProps> = ({
   const pushNotice = useEditorStore((s) => s.pushNotice);
   const lexiconQuery = useLexiconQuery(clientSlug);
   const updateGateMutation = useUpdateGateMutation(job.jobId);
+  const generateVoMutation = useGenerateVoMutation(job.jobId);
 
   const [note, setNote] = useState(gate?.note ?? "");
+  const [lastGenResult, setLastGenResult] = useState<GenerateVoResult | null>(null);
+  const [genError, setGenError] = useState<string | null>(null);
+  const [voSourceMode, setVoSourceMode] = useState<"primary" | "scenes">(() =>
+    (job.spec.vo?.text ?? "").trim().length > 0 ? "primary" : "scenes",
+  );
   useEffect(() => {
     setNote(gate?.note ?? "");
   }, [job.jobId, gate?.note]);
+  useEffect(() => {
+    setLastGenResult(null);
+    setGenError(null);
+    setVoSourceMode((job.spec.vo?.text ?? "").trim().length > 0 ? "primary" : "scenes");
+  }, [job.jobId]);
 
   const gateStatus = gate?.status ?? "pending";
   const vo = job.spec.vo ?? { text: "" };
@@ -63,6 +77,7 @@ export const VoGateStage: React.FC<VoGateStageProps> = ({
   const estDurationSec = wordCount > 0 ? Math.max(1, wordCount / 2.4) : 0;
 
   const updateVoField = (patch: Partial<VideoSpec["vo"]>) => {
+    if ("text" in patch) setVoSourceMode("primary");
     onUpdateSpec({
       ...job.spec,
       vo: {
@@ -71,6 +86,66 @@ export const VoGateStage: React.FC<VoGateStageProps> = ({
       },
     });
   };
+
+  const handleGenerateVo = async () => {
+    setGenError(null);
+    const sceneBeats = job.scenes
+      .filter((s) => typeof s.voText === "string" && s.voText.trim().length > 0)
+      .map((s) => ({ sceneId: s.id, voText: s.voText!.trim() }));
+    const trimmedText = (vo.text ?? "").trim();
+    const useScenes = voSourceMode === "scenes" && sceneBeats.length > 0;
+    if (!useScenes && !trimmedText) {
+      if (sceneBeats.length > 0) {
+        // Fallback deterministically to scenes when primary text is empty.
+        setVoSourceMode("scenes");
+      } else {
+        setGenError(t("Isi teks VO utama atau VO per scene terlebih dahulu.", "Enter primary VO text or per-scene VO first."));
+        return;
+      }
+    }
+    const payload =
+      (useScenes || !trimmedText) && sceneBeats.length > 0
+        ? {
+            voiceId: vo.voiceId?.trim() || undefined,
+            languageCode: vo.languageCode?.trim() || undefined,
+            modelId: vo.modelId?.trim() || undefined,
+            sceneBeats,
+          }
+        : {
+            text: trimmedText,
+            voiceId: vo.voiceId?.trim() || undefined,
+            languageCode: vo.languageCode?.trim() || undefined,
+            modelId: vo.modelId?.trim() || undefined,
+          };
+    try {
+      const result = await generateVoMutation.mutateAsync(payload);
+      setLastGenResult(result);
+      pushNotice(
+        result.cached
+          ? result.gate.status === "approved"
+            ? t(
+                `Preview VO dari cache (${result.appliedLexiconCount} lexicon, Gate 1 tetap Approved).`,
+                `VO preview from cache (${result.appliedLexiconCount} lexicon, Gate 1 stays Approved).`,
+              )
+            : t(
+                `Preview VO dari cache (${result.appliedLexiconCount} lexicon diterapkan).`,
+                `VO preview served from cache (${result.appliedLexiconCount} lexicon applied).`,
+              )
+          : t(
+              `VO selesai dibuat (${result.appliedLexiconCount} lexicon diterapkan). Gate 1 di-reset ke In Review.`,
+              `VO generated (${result.appliedLexiconCount} lexicon applied). Gate 1 reset to In Review.`,
+            ),
+        "success",
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : t("Gagal membuat preview VO.", "Failed to generate VO preview.");
+      setGenError(msg);
+      pushNotice(msg, "danger");
+    }
+  };
+
+  const activeAudioSrc = lastGenResult?.voAudioSrc || job.voAudioSrc;
+  const activeAudioKey = lastGenResult?.artifactHash || gate?.artifactHash || activeAudioSrc || "none";
 
   const handleGateDecision = async (status: "approved" | "rejected") => {
     try {
@@ -174,12 +249,13 @@ export const VoGateStage: React.FC<VoGateStageProps> = ({
                     aria-label={`${t("Teks VO scene", "Scene VO text")} ${idx + 1}`}
                     rows={2}
                     value={scene.voText ?? ""}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      setVoSourceMode("scenes");
                       onUpdateScene({
                         ...scene,
                         voText: e.target.value || undefined,
-                      })
-                    }
+                      });
+                    }}
                     placeholder={t("Teks narasi untuk scene ini...", "Narration text for this scene...")}
                   />
                 </div>
@@ -192,21 +268,66 @@ export const VoGateStage: React.FC<VoGateStageProps> = ({
       {/* Right column: Audio preview, Gate 1 decision, Pronunciation Lexicon */}
       <div className="flex flex-col gap-4">
         <Card className="flex flex-col gap-3 p-4">
-          <div className="flex items-center gap-2">
-            <Volume2 size={15} className="text-primary" aria-hidden="true" />
-            <h2 className="text-sm font-bold text-text">{t("Preview Audio VO", "VO Audio Preview")}</h2>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Volume2 size={15} className="text-primary" aria-hidden="true" />
+              <h2 className="text-sm font-bold text-text">{t("Preview Audio VO", "VO Audio Preview")}</h2>
+            </div>
+            {lastGenResult ? (
+              <Badge tone={lastGenResult.cached ? "neutral" : "success"} className="tabular-nums">
+                {lastGenResult.cached ? "cache hit" : "generated"}
+              </Badge>
+            ) : null}
           </div>
 
-          {job.voAudioSrc ? (
+          <Button
+            variant="primary"
+            disabled={!capabilities.canUseReelcraftStudio || generateVoMutation.isPending}
+            onClick={() => void handleGenerateVo()}
+          >
+            {generateVoMutation.isPending ? (
+              <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+            ) : (
+              <Volume2 size={14} aria-hidden="true" />
+            )}
+            <span>
+              {generateVoMutation.isPending
+                ? t("Generating VO...", "Generating VO...")
+                : t("Generate / Preview VO", "Generate / Preview VO")}
+            </span>
+          </Button>
+
+          {genError ? (
+            <div
+              role="alert"
+              className="rounded-md border border-danger-border bg-danger-bg px-3 py-2 text-xs text-danger"
+            >
+              {genError}
+            </div>
+          ) : null}
+
+          {lastGenResult ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-surface-2 px-3 py-2 text-[11px] text-muted tabular-nums">
+              <span>
+                {t("Lexicon diterapkan:", "Lexicon applied:")}{" "}
+                <strong className="text-text">{lastGenResult.appliedLexiconCount}</strong>
+              </span>
+              <span className="truncate font-mono text-[10px]">
+                {lastGenResult.artifactHash.slice(0, 12)}
+              </span>
+            </div>
+          ) : null}
+
+          {activeAudioSrc ? (
             <div className="flex flex-col gap-2">
-              <audio controls src={job.voAudioSrc} className="w-full" />
-              <div className="text-[11px] text-muted truncate">{vo.audioSrc || job.voAudioSrc}</div>
+              <audio key={activeAudioKey} controls src={activeAudioSrc} className="w-full" />
+              <div className="text-[11px] text-muted truncate">{activeAudioSrc}</div>
             </div>
           ) : (
             <div className="rounded-md border border-dashed border-border-strong bg-surface-2 px-3 py-5 text-center text-xs text-muted">
               {t(
-                "Audio VO belum tersedia. Generate VO terlebih dahulu sebelum mengunci durasi scene.",
-                "VO audio is not available yet. Generate VO before locking scene timings.",
+                "Audio VO belum tersedia. Klik Generate / Preview VO sebelum mengunci durasi scene.",
+                "VO audio is not available yet. Click Generate / Preview VO before locking scene timings.",
               )}
             </div>
           )}

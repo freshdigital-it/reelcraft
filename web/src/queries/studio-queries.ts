@@ -133,7 +133,15 @@ export function useSaveSpecMutation(jobId: string) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(spec),
       });
-      return (await res.json()) as { ok?: boolean; errors?: string[] };
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        errors?: string[];
+      };
+      if (!res.ok) {
+        throw new Error(data.errors?.join("; ") || data.error || `Failed to save spec (HTTP ${res.status})`);
+      }
+      return data;
     },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["job", jobId] });
@@ -151,7 +159,16 @@ export function useTriggerRenderMutation(jobId: string) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ target }),
       });
-      return (await res.json().catch(() => ({}))) as { status?: string; provider?: string };
+      const data = (await res.json().catch(() => ({}))) as {
+        started?: boolean;
+        status?: string;
+        provider?: string;
+        error?: string;
+      };
+      if (!res.ok) {
+        throw new Error(data.error || `Failed to queue render (HTTP ${res.status})`);
+      }
+      return data;
     },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["job", jobId] });
@@ -167,7 +184,15 @@ export function useOverrideGpuMutation(jobId: string) {
       const res = await studioFetch(`/api/jobs/${encodeURIComponent(jobId)}/override-gpu`, {
         method: "POST",
       });
-      return (await res.json().catch(() => ({}))) as { status?: string; holdReason?: string };
+      const data = (await res.json().catch(() => ({}))) as {
+        status?: string;
+        holdReason?: string;
+        error?: string;
+      };
+      if (!res.ok) {
+        throw new Error(data.error || `Failed to override GPU (HTTP ${res.status})`);
+      }
+      return data;
     },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["job", jobId] });
@@ -332,6 +357,100 @@ export function useUpsertBlenderPresetMutation(clientSlug: string) {
     },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["blender-presets", clientSlug] });
+    },
+  });
+}
+
+export interface GenerateVoInput {
+  text?: string;
+  voiceId?: string;
+  languageCode?: string;
+  modelId?: string;
+  sceneBeats?: Array<{ sceneId: string; voText: string }>;
+}
+
+export interface GenerateVoResult {
+  ok: boolean;
+  jobId: string;
+  cached: boolean;
+  appliedLexiconCount: number;
+  voAudioSrc: string;
+  artifactR2Key: string;
+  artifactHash: string;
+  ttsTextPreview: string;
+  gate: JobGateRecord;
+}
+
+export function useGenerateVoMutation(jobId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: GenerateVoInput) => {
+      const res = await studioFetch(`/api/jobs/${encodeURIComponent(jobId)}/vo/generate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(input),
+      });
+      const data = (await res.json().catch(() => ({}))) as Partial<GenerateVoResult> & {
+        error?: string;
+        code?: string;
+      };
+      if (!res.ok) {
+        throw new Error(data.error || `Failed to generate VO (HTTP ${res.status})`);
+      }
+      return {
+        ...(data as GenerateVoResult),
+        voAudioSrc: mediaUrl(data.voAudioSrc) ?? data.voAudioSrc ?? "",
+      };
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["job", jobId] });
+      void qc.invalidateQueries({ queryKey: ["job-gates", jobId] });
+      void qc.invalidateQueries({ queryKey: ["jobs"] });
+    },
+  });
+}
+
+export interface GenerateContactSheetInput {
+  sceneId?: string;
+  cellWidth?: number;
+}
+
+export interface GenerateContactSheetResult {
+  ok: boolean;
+  jobId: string;
+  sceneId: string;
+  cellWidth: number;
+  contactSheetUrl: string;
+  artifactR2Key: string;
+  artifactHash: string;
+  gate: JobGateRecord;
+}
+
+export function useGenerateContactSheetMutation(jobId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: GenerateContactSheetInput) => {
+      const res = await studioFetch(`/api/jobs/${encodeURIComponent(jobId)}/contact-sheet/generate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(input),
+      });
+      const data = (await res.json().catch(() => ({}))) as Partial<GenerateContactSheetResult> & {
+        error?: string;
+        code?: string;
+      };
+      if (!res.ok) {
+        throw new Error(data.error || `Failed to generate contact sheet (HTTP ${res.status})`);
+      }
+      return {
+        ...(data as GenerateContactSheetResult),
+        contactSheetUrl: mediaUrl(data.contactSheetUrl) ?? data.contactSheetUrl ?? "",
+      };
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["job", jobId] });
+      void qc.invalidateQueries({ queryKey: ["job-gates", jobId] });
+      void qc.invalidateQueries({ queryKey: ["jobs"] });
     },
   });
 }

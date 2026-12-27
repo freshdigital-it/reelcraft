@@ -45,5 +45,26 @@ jobs:
       - name: Build Web Studio SPA
         run: npm run studio:build
 
+      - name: Verify D1 SQLite migrations 0001..0005 and tenant isolation
+        run: |
+          DB="${RUNNER_TEMP:-/tmp}/reelcraft-ci-d1.sqlite"
+          rm -f "$DB"
+          for f in migrations/0001_init.sql migrations/0002_media_intelligence.sql migrations/0003_standalone_auth_and_webhooks.sql migrations/0004_gates_lexicon_presets.sql; do
+            sqlite3 "$DB" < "$f"
+          done
+          sqlite3 "$DB" "INSERT INTO brand_kits (slug, name, brand_json, updated_at) VALUES ('tenant-a', 'Tenant A', '{}', '2026-12-20T00:00:00Z'), ('tenant-b', 'Tenant B', '{}', '2026-12-20T00:00:00Z');"
+          sqlite3 "$DB" "INSERT INTO jobs (job_id, client_slug, spec_json, updated_at) VALUES ('job-a', 'tenant-a', '{}', '2026-12-20T00:00:00Z'), ('job-b', 'tenant-b', '{}', '2026-12-20T00:00:00Z');"
+          sqlite3 "$DB" "INSERT INTO creative_items (creative_id, client_slug, job_id, content_format, updated_at) VALUES ('shared-cr', 'tenant-a', 'job-a', 'reels', '2026-12-20T00:00:00Z');"
+          sqlite3 "$DB" "INSERT INTO creative_performance (creative_id, channel, client_slug, views, reach, synced_at) VALUES ('shared-cr', 'instagram_organic', 'tenant-a', 1000, 800, '2026-12-21T00:00:00Z');"
+          { echo "PRAGMA legacy_alter_table = OFF;"; echo "PRAGMA foreign_keys = OFF;"; cat migrations/0005_tenant_scoped_daily_attribution.sql; } | sqlite3 "$DB"
+          sqlite3 "$DB" "PRAGMA foreign_keys = ON; INSERT INTO creative_items (creative_id, client_slug, job_id, content_format, updated_at) VALUES ('shared-cr', 'tenant-b', 'job-b', 'reels', '2026-12-22T00:00:00Z'); INSERT INTO creative_performance (creative_id, channel, client_slug, metric_date, views, reach, synced_at) VALUES ('shared-cr', 'instagram_organic', 'tenant-b', '2026-12-22', 2000, 1500, '2026-12-22T00:00:00Z');"
+          ITEMS_COUNT="$(sqlite3 -batch -noheader "$DB" "SELECT COUNT(*) FROM creative_items WHERE creative_id = 'shared-cr';")"
+          ACTIVE_COL="$(sqlite3 -batch -noheader "$DB" "SELECT COUNT(*) FROM pragma_table_info('jobs') WHERE name = 'active_run_id';")"
+          FK_ERRS="$(sqlite3 -batch -noheader "$DB" "SELECT COUNT(*) FROM pragma_foreign_key_check();")"
+          rm -f "$DB"
+          test "$ITEMS_COUNT" -eq 2
+          test "$ACTIVE_COL" -eq 1
+          test "$FK_ERRS" -eq 0
+
       - name: Verify Cloudflare Worker bundle (dry-run)
         run: npx wrangler deploy --dry-run --containers-rollout=none

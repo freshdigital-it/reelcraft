@@ -1,6 +1,7 @@
 import { CreativeDnaSchema, type CreativeDna, type VideoSpec } from "../types.js";
 import { normalizeScenes } from "../validator-core.js";
 import type { CloudEnv } from "./env.js";
+import { decryptIntegrationSecret } from "./standalone-auth.js";
 import { validateSafeOutboundHttpsUrl } from "./url-guard.js";
 
 export type HookPattern =
@@ -15,6 +16,7 @@ export interface ReportingCreativeMetricRow {
   creativeId?: string;
   contentTaskId?: string | null;
   channel: "instagram_organic" | "facebook_organic" | "meta_ads";
+  metricDate?: string | null;
   contentFormat?: string;
   publishedAt?: string | null;
   caption?: string | null;
@@ -195,7 +197,7 @@ export async function recordJobUsageAndCreativeDna(
       hook_text, hook_pattern, hook_visual_type, opening_asset_id, audio_style,
       cta_type, template, duration_sec, asset_ids_json, published_at, updated_at
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(creative_id) DO UPDATE SET
+    ON CONFLICT(client_slug, creative_id) DO UPDATE SET
       content_task_id = COALESCE(excluded.content_task_id, creative_items.content_task_id),
       content_format = excluded.content_format,
       pillar = excluded.pillar,
@@ -326,7 +328,7 @@ export async function upsertCreativeDna(
       hook_text, hook_pattern, hook_visual_type, opening_asset_id, audio_style,
       cta_type, template, duration_sec, asset_ids_json, published_at, updated_at
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(creative_id) DO UPDATE SET
+    ON CONFLICT(client_slug, creative_id) DO UPDATE SET
       content_task_id = COALESCE(excluded.content_task_id, creative_items.content_task_id),
       content_format = excluded.content_format,
       pillar = COALESCE(excluded.pillar, creative_items.pillar),
@@ -429,8 +431,9 @@ function computeRawChannelScore(row: ReportingCreativeMetricRow): number | null 
     }
     return null;
   }
-  const denom = Math.max(row.reach ?? row.views ?? 0, 1);
-  const saveShareBonus = (((row.saves ?? 0) + (row.shares ?? 0)) / denom) * 1000;
+  const rawDenom = row.reach ?? row.views ?? 0;
+  const saveShareBonus =
+    rawDenom > 0 ? (((row.saves ?? 0) + (row.shares ?? 0)) / rawDenom) * 1000 : 0;
   if (typeof row.engagementRate === "number" && row.engagementRate > 0) {
     return row.engagementRate * 100 + saveShareBonus;
   }
@@ -464,7 +467,14 @@ export function computeClientPerformanceTiers(
       };
     }
     const med = median(scores);
-    const relativeScore = med > 0 ? Number((item.rawScore / med).toFixed(3)) : 1;
+    if (med <= 0) {
+      return {
+        ...item,
+        relativeScore: null,
+        tier: "insufficient_data" as const,
+      };
+    }
+    const relativeScore = Number((item.rawScore / med).toFixed(3));
     let tier: "winning" | "average" | "weak" = "average";
     if (scores.length >= 4) {
       const p75 = percentile(scores, 0.75);
@@ -555,13 +565,17 @@ export async function ingestClientPerformanceRows(
 
   for (const s of scored) {
     if (s.tier === "winning") winningCount += 1;
+    const metricDate =
+      (s.metricDate && /^\d{4}-\d{2}-\d{2}/.test(s.metricDate) ? s.metricDate.slice(0, 10) : null) ||
+      (s.publishedAt && /^\d{4}-\d{2}-\d{2}/.test(s.publishedAt) ? s.publishedAt.slice(0, 10) : null) ||
+      now.slice(0, 10);
     await env.REELCRAFT_DB.prepare(
       `INSERT INTO creative_performance (
-        creative_id, channel, client_slug, views, reach, saves, shares, comments,
+        creative_id, channel, client_slug, metric_date, views, reach, saves, shares, comments,
         engagement_rate, ctr, hook_rate_3s, spend_idr, leads, cpl_idr, roas,
         relative_score, tier, synced_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(creative_id, channel) DO UPDATE SET
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(client_slug, creative_id, channel, metric_date) DO UPDATE SET
         views = excluded.views,
         reach = excluded.reach,
         saves = excluded.saves,
@@ -582,6 +596,7 @@ export async function ingestClientPerformanceRows(
         s.resolvedCreativeId,
         s.channel,
         clientSlug,
+        metricDate,
         s.views ?? null,
         s.reach ?? null,
         s.saves ?? null,
@@ -634,7 +649,9 @@ export async function syncClientPerformance(
       .first<{ metrics_pull_url: string | null; metrics_pull_token: string | null }>();
     if (integ?.metrics_pull_url) {
       pullUrl = integ.metrics_pull_url;
-      pullToken = integ.metrics_pull_token;
+      pullToken = integ.metrics_pull_token
+        ? await decryptIntegrationSecret(integ.metrics_pull_token, env)
+        : null;
     }
   } catch {
     // Migration 0003 optional for legacy test fixtures
@@ -678,7 +695,11 @@ export async function syncClientPerformance(
     headers.Authorization = `Bearer ${pullToken}`;
   }
 
-  const resp = await fetchImpl(urlObj.toString(), { headers, redirect: "error" });
+  const resp = await fetchImpl(urlObj.toString(), {
+    headers,
+    redirect: "error",
+    signal: AbortSignal.timeout(15_000),
+  });
   if (!resp.ok) {
     return {
       ok: false,
@@ -734,7 +755,7 @@ export async function getClientCreativeInsights(
   clientSlug: string,
   days = 90,
 ) {
-  const cutoffIso = new Date(Date.now() - days * 86_400_000).toISOString();
+  const cutoffDate = new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
 
   const perfRows = await env.REELCRAFT_DB.prepare(
     `SELECT
@@ -743,12 +764,12 @@ export async function getClientCreativeInsights(
       cp.channel, cp.views, cp.reach, cp.saves, cp.shares, cp.engagement_rate,
       cp.ctr, cp.hook_rate_3s, cp.leads, cp.cpl_idr, cp.roas, cp.relative_score, cp.tier, cp.synced_at
      FROM creative_performance cp
-     JOIN creative_items ci ON ci.creative_id = cp.creative_id
+     JOIN creative_items ci ON ci.client_slug = cp.client_slug AND ci.creative_id = cp.creative_id
      WHERE cp.client_slug = ?
-       AND COALESCE(ci.published_at, cp.synced_at) >= ?
+       AND cp.metric_date >= ?
      ORDER BY cp.relative_score DESC`,
   )
-    .bind(clientSlug, cutoffIso)
+    .bind(clientSlug, cutoffDate)
     .all<{
       creative_id: string;
       content_format: string;
@@ -797,13 +818,13 @@ export async function getClientCreativeInsights(
       AVG(cp.relative_score) as avg_score
      FROM asset_usage au
      JOIN asset_catalog ac ON ac.asset_id = au.asset_id
-     JOIN creative_performance cp ON cp.creative_id = COALESCE(au.job_id, au.content_task_id)
-     WHERE au.client_slug = ? AND cp.relative_score IS NOT NULL
+     JOIN creative_performance cp ON cp.creative_id = COALESCE(au.job_id, au.content_task_id) AND cp.client_slug = au.client_slug
+     WHERE au.client_slug = ? AND cp.relative_score IS NOT NULL AND cp.metric_date >= ?
      GROUP BY ac.asset_id
      ORDER BY avg_score DESC
      LIMIT 8`,
   )
-    .bind(clientSlug)
+    .bind(clientSlug, cutoffDate)
     .all<{
       asset_id: string;
       file_name: string;
@@ -811,7 +832,7 @@ export async function getClientCreativeInsights(
       summary: string | null;
       used_count: number;
       perf_samples: number;
-      avg_score: number;
+      avg_score: number | null;
     }>();
 
   // Ready-to-deploy unused ads-approved assets for Ad Fatigue recommendations
@@ -893,7 +914,7 @@ export async function getClientCreativeInsights(
       summary: a.summary,
       usedCount: a.used_count,
       sampleSize: a.perf_samples,
-      avgRelativeScore: Number((a.avg_score ?? 0).toFixed(2)),
+      avgRelativeScore: a.avg_score === null ? null : Number(a.avg_score.toFixed(2)),
     })),
     freshAdsAssets: freshAds.map((a) => ({
       assetId: a.asset_id,
@@ -914,17 +935,17 @@ export async function getClientCreativeInsights(
  * STRICTLY super-admin only: zero client slugs, zero filenames, zero brand names, zero copy text.
  */
 export async function getAgencyPlaybook(env: CloudEnv, days = 90) {
-  const cutoffIso = new Date(Date.now() - days * 86_400_000).toISOString();
+  const cutoffDate = new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
   const rowsRes = await env.REELCRAFT_DB.prepare(
     `SELECT
       ci.client_slug, ci.content_format, ci.hook_pattern, ci.hook_visual_type, ci.audio_style,
       cp.channel, cp.relative_score, cp.tier
      FROM creative_performance cp
-     JOIN creative_items ci ON ci.creative_id = cp.creative_id
+     JOIN creative_items ci ON ci.client_slug = cp.client_slug AND ci.creative_id = cp.creative_id
      WHERE cp.relative_score IS NOT NULL
-       AND COALESCE(ci.published_at, cp.synced_at) >= ?`,
+       AND cp.metric_date >= ?`,
   )
-    .bind(cutoffIso)
+    .bind(cutoffDate)
     .all<{
       client_slug: string;
       content_format: string;

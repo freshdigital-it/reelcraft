@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Check, Copy, KeyRound, LogOut, Plus, ShieldCheck, Trash2, X } from "lucide-react";
 import { studioFetch } from "../api-base";
 import type { StudioSessionMe } from "../types";
@@ -7,6 +7,7 @@ interface AccountModalProps {
   session: StudioSessionMe;
   onClose: () => void;
   onSessionUpdated: () => void;
+  onLoggedOut?: () => void;
 }
 
 interface ApiKeyRow {
@@ -18,7 +19,13 @@ interface ApiKeyRow {
   last_used_at: string | null;
 }
 
-export const AccountModal: React.FC<AccountModalProps> = ({ session, onClose, onSessionUpdated }) => {
+export const AccountModal: React.FC<AccountModalProps> = ({
+  session,
+  onClose,
+  onSessionUpdated,
+  onLoggedOut,
+}) => {
+  const dialogRef = useRef<HTMLDivElement | null>(null);
   const [totpSetup, setTotpSetup] = useState<{
     secret: string;
     otpauthUri: string;
@@ -55,11 +62,37 @@ export const AccountModal: React.FC<AccountModalProps> = ({ session, onClose, on
   }, []);
 
   useEffect(() => {
+    const previouslyFocused = document.activeElement as HTMLElement | null;
+    const container = dialogRef.current;
+    const focusSelector =
+      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") {
+        onClose();
+        return;
+      }
+      if (e.key === "Tab" && container) {
+        const focusables = Array.from(container.querySelectorAll<HTMLElement>(focusSelector)).filter(
+          (el) => el.offsetParent !== null,
+        );
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      previouslyFocused?.focus?.();
+    };
   }, [onClose]);
 
   const start2faSetup = async () => {
@@ -154,7 +187,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({ session, onClose, on
   const logout = async () => {
     await studioFetch("/api/auth/logout", { method: "POST" });
     onClose();
-    onSessionUpdated();
+    if (onLoggedOut) onLoggedOut();
+    else onSessionUpdated();
   };
 
   return (
@@ -167,7 +201,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({ session, onClose, on
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="modal-card account-modal">
+      <div ref={dialogRef} className="modal-card account-modal">
         <div className="account-modal-header">
           <h2 id="account-modal-title" className="modal-title">
             Account & Security

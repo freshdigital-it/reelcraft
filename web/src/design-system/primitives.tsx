@@ -139,7 +139,7 @@ export const KpiCard: React.FC<KpiCardProps> = ({ label, value, meta, active, on
       type={onClick ? "button" : undefined}
       onClick={onClick}
       className={cn(
-        "group relative flex w-full flex-col items-start gap-1 rounded-lg border px-3.5 py-2.5 text-left transition-colors",
+        "group relative flex w-full flex-col items-start gap-1 rounded-lg border px-4 py-3 text-left transition-colors",
         active
           ? "border-primary bg-primary-tint"
           : "border-border bg-surface hover:border-border-strong hover:bg-surface-2",

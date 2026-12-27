@@ -71,6 +71,10 @@ export interface BlenderRenderRpcPayload {
   callbackToken: string;
 }
 
+export interface BlenderContactSheetRpcPayload extends BlenderRenderRpcPayload {
+  cellWidth?: number;
+}
+
 export interface StoredRenderWorkflowPayload {
   runId: string;
   jobId: string;
@@ -98,7 +102,9 @@ export interface StoredDriveIndexWorkflowPayload {
 export interface CloudEnv
   extends Omit<Env, "PUBLIC_ORIGIN" | "AUTH_MODES" | "RUNNER_HEARTBEAT_TTL_SEC"> {
   ALLOW_DEV_NO_AUTH?: string;
-  ALLOW_PUBLIC_SIGNUP?: string; // "false" strictly disables all public self-registration (including empty DB)
+  ALLOW_PUBLIC_SIGNUP?: string; // "false" strictly disables all public self-registration (even on empty users table)
+  ADMIN_BOOTSTRAP_SECRET?: string; // dedicated secret (min 16 chars) for one-time POST /api/auth/bootstrap-admin
+  INTEGRATION_ENCRYPTION_KEY?: string; // AES-GCM key (min 16 chars) for workspace integration secrets; falls back to TOTP_ENCRYPTION_KEY
   PUBLIC_ORIGIN?: string;
   AUTH_MODES?: string; // comma-separated: "standalone,trusted_proxy" (default: "standalone,trusted_proxy")
   TRUSTED_PROXY_REDIRECT_URL?: string; // optional redirect for unauthenticated root visits
@@ -126,6 +132,7 @@ export interface CloudEnv
   REELCRAFT_API_TOKEN?: string;
   GOOGLE_SERVICE_ACCOUNT_JSON?: string;
   ELEVENLABS_API_KEY?: string;
+  ELEVENLABS_API_BASE?: string; // optional override (HTTPS or loopback http://127.0.0.1 for local Digital Twin tests)
   ELEVENLABS_VOICE_ID?: string;
   PEXELS_API_KEY?: string;
   PIXABAY_API_KEY?: string;

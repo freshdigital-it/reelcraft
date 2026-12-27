@@ -163,14 +163,15 @@ function createFakeD1() {
             return { meta: { changes: 1 } };
           }
           if (sql.includes("UPDATE jobs SET") && sql.includes("resolved_provider = ?")) {
-            const row = jobs.get(String(args[6]));
+            const row = jobs.get(String(args[7]));
             if (row) {
               row.render_status = args[0];
               row.render_target = args[1];
               row.resolved_provider = args[2];
               row.resolved_tier = args[3];
               row.render_logs_json = args[4];
-              row.updated_at = args[5];
+              row.active_run_id = args[5];
+              row.updated_at = args[6];
             }
             return { meta: { changes: 1 } };
           }
@@ -409,7 +410,7 @@ describe("Cloudflare Worker API: Brand Kit -> Spec -> Heavy HOLD -> Local-Mac Cl
         body: JSON.stringify({
           jobId: "heavy-3d-01",
           client: "demo-studio",
-          contentTaskId: "z8tj1j7jw4",
+          contentTaskId: "task-demo-1",
           renderTarget: "auto",
           scenes: [
             {
@@ -457,7 +458,7 @@ describe("Cloudflare Worker API: Brand Kit -> Spec -> Heavy HOLD -> Local-Mac Cl
       new Request("https://studio.example.com/api/runners/heartbeat", {
         method: "POST",
         headers: authHeaders,
-        body: JSON.stringify({ runnerId: "mac-fdmac", runnerType: "local-mac", hostname: "fdmac" }),
+        body: JSON.stringify({ runnerId: "mac-runner-1", runnerType: "local-mac", hostname: "mac-runner" }),
       }),
       env,
       ctx,
@@ -484,7 +485,7 @@ describe("Cloudflare Worker API: Brand Kit -> Spec -> Heavy HOLD -> Local-Mac Cl
       new Request("https://studio.example.com/api/runners/claim", {
         method: "POST",
         headers: authHeaders,
-        body: JSON.stringify({ runnerId: "mac-fdmac" }),
+        body: JSON.stringify({ runnerId: "mac-runner-1" }),
       }),
       env,
       ctx,

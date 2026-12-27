@@ -75,8 +75,20 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ mode, identityEmail, onA
     }
   };
 
+  const signupDisabled = authConfig?.publicSignupEnabled === false;
+
+  useEffect(() => {
+    if (signupDisabled && tab === "register") {
+      setTab("login");
+    }
+  }, [signupDisabled, tab]);
+
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (signupDisabled) {
+      setError("Public registration is disabled on this deployment. Contact your workspace administrator.");
+      return;
+    }
     setSubmitting(true);
     setError(null);
     try {
@@ -128,6 +140,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ mode, identityEmail, onA
   };
 
   const handleTabKeyDown = (e: React.KeyboardEvent) => {
+    if (signupDisabled) return;
     if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
       e.preventDefault();
       setTab((prev) => (prev === "login" ? "register" : "login"));
@@ -140,7 +153,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ mode, identityEmail, onA
       <section className="auth-card" aria-labelledby="auth-main-heading">
         <div className="auth-header">
           <div className="brand-mark">
-            <Clapperboard size={20} color="#2563eb" aria-hidden="true" />
+            <Clapperboard size={20} color="var(--primary)" aria-hidden="true" />
             <span>ReelCraft Studio</span>
           </div>
         </div>
@@ -148,7 +161,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ mode, identityEmail, onA
         {mode === "2fa" ? (
           <form className="auth-form" onSubmit={handleVerify2fa}>
             <h1 id="auth-main-heading" className="auth-title">
-              <ShieldCheck size={18} color="#2563eb" aria-hidden="true" /> Two-Factor Verification
+              <ShieldCheck size={18} color="var(--primary)" aria-hidden="true" /> Two-Factor Verification
             </h1>
             {identityEmail ? <div className="auth-meta">{identityEmail}</div> : null}
 
@@ -210,9 +223,12 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ mode, identityEmail, onA
                 role="tab"
                 aria-selected={tab === "register"}
                 aria-controls="auth-tabpanel"
+                aria-disabled={signupDisabled}
+                disabled={signupDisabled}
                 tabIndex={tab === "register" ? 0 : -1}
                 className={`auth-tab ${tab === "register" ? "active" : ""}`}
                 onClick={() => {
+                  if (signupDisabled) return;
                   setTab("register");
                   setError(null);
                 }}
@@ -220,6 +236,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ mode, identityEmail, onA
                 Create account
               </button>
             </div>
+            {signupDisabled ? (
+              <div role="status" className="auth-meta">
+                Public registration is disabled on this workspace. Sign in with an existing account.
+              </div>
+            ) : null}
 
             <div
               id="auth-tabpanel"

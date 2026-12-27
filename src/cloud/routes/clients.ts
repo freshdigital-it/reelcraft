@@ -7,6 +7,7 @@ import {
 } from "../auth.js";
 import type { CloudEnv } from "../env.js";
 import { runIncrementalDriveIndex } from "../media-indexer.js";
+import { encryptIntegrationSecret } from "../standalone-auth.js";
 import { validateSafeOutboundHttpsUrl } from "../url-guard.js";
 import {
   forbiddenResponse,
@@ -48,20 +49,98 @@ export async function handleClientRoutes(
       return jsonResponse({ integration: row ?? null });
     }
     if (request.method === "PUT") {
-      const body = (await request.json().catch(() => ({}))) as {
+      let rawBody: unknown;
+      try {
+        rawBody = await request.json();
+      } catch {
+        return jsonResponse({ error: "Invalid JSON body" }, 400);
+      }
+      if (!rawBody || typeof rawBody !== "object" || Array.isArray(rawBody)) {
+        return jsonResponse({ error: "Request body must be a JSON object" }, 400);
+      }
+      const body = rawBody as {
         webhookUrl?: string | null;
         webhookSecret?: string | null;
         metricsPullUrl?: string | null;
         metricsPullToken?: string | null;
       };
-      if (body.webhookUrl) {
+      const hasField = (key: keyof typeof body) => Object.prototype.hasOwnProperty.call(body, key);
+
+      if (hasField("webhookUrl") && body.webhookUrl !== null && body.webhookUrl !== "") {
+        if (typeof body.webhookUrl !== "string") {
+          return jsonResponse({ error: "webhookUrl must be a string or null" }, 400);
+        }
         const check = validateSafeOutboundHttpsUrl(body.webhookUrl);
         if (!check.valid) return jsonResponse({ error: `Invalid webhookUrl: ${check.reason}` }, 400);
       }
-      if (body.metricsPullUrl) {
+      if (hasField("metricsPullUrl") && body.metricsPullUrl !== null && body.metricsPullUrl !== "") {
+        if (typeof body.metricsPullUrl !== "string") {
+          return jsonResponse({ error: "metricsPullUrl must be a string or null" }, 400);
+        }
         const check = validateSafeOutboundHttpsUrl(body.metricsPullUrl);
         if (!check.valid) return jsonResponse({ error: `Invalid metricsPullUrl: ${check.reason}` }, 400);
       }
+
+      const existing = await env.REELCRAFT_DB.prepare(
+        `SELECT webhook_url, webhook_secret, metrics_pull_url, metrics_pull_token
+         FROM workspace_integrations WHERE workspace_slug = ?`,
+      )
+        .bind(slug)
+        .first<{
+          webhook_url: string | null;
+          webhook_secret: string | null;
+          metrics_pull_url: string | null;
+          metrics_pull_token: string | null;
+        }>();
+
+      const nextWebhookUrl = hasField("webhookUrl")
+        ? body.webhookUrl && body.webhookUrl.trim()
+          ? body.webhookUrl.trim()
+          : null
+        : (existing?.webhook_url ?? null);
+
+      const nextMetricsPullUrl = hasField("metricsPullUrl")
+        ? body.metricsPullUrl && body.metricsPullUrl.trim()
+          ? body.metricsPullUrl.trim()
+          : null
+        : (existing?.metrics_pull_url ?? null);
+
+      let nextWebhookSecret = existing?.webhook_secret ?? null;
+      if (hasField("webhookSecret")) {
+        if (body.webhookSecret === null || body.webhookSecret === "") {
+          nextWebhookSecret = null;
+        } else if (typeof body.webhookSecret === "string") {
+          try {
+            nextWebhookSecret = await encryptIntegrationSecret(body.webhookSecret, env);
+          } catch (err) {
+            return jsonResponse(
+              { error: err instanceof Error ? err.message : "Integration secret encryption unavailable" },
+              503,
+            );
+          }
+        } else {
+          return jsonResponse({ error: "webhookSecret must be a string or null" }, 400);
+        }
+      }
+
+      let nextMetricsPullToken = existing?.metrics_pull_token ?? null;
+      if (hasField("metricsPullToken")) {
+        if (body.metricsPullToken === null || body.metricsPullToken === "") {
+          nextMetricsPullToken = null;
+        } else if (typeof body.metricsPullToken === "string") {
+          try {
+            nextMetricsPullToken = await encryptIntegrationSecret(body.metricsPullToken, env);
+          } catch (err) {
+            return jsonResponse(
+              { error: err instanceof Error ? err.message : "Integration secret encryption unavailable" },
+              503,
+            );
+          }
+        } else {
+          return jsonResponse({ error: "metricsPullToken must be a string or null" }, 400);
+        }
+      }
+
       const now = new Date().toISOString();
       await env.REELCRAFT_DB.prepare(
         `INSERT INTO workspace_integrations (
@@ -69,17 +148,17 @@ export async function handleClientRoutes(
         ) VALUES (?, ?, ?, ?, ?, ?)
         ON CONFLICT(workspace_slug) DO UPDATE SET
           webhook_url = excluded.webhook_url,
-          webhook_secret = COALESCE(excluded.webhook_secret, workspace_integrations.webhook_secret),
+          webhook_secret = excluded.webhook_secret,
           metrics_pull_url = excluded.metrics_pull_url,
-          metrics_pull_token = COALESCE(excluded.metrics_pull_token, workspace_integrations.metrics_pull_token),
+          metrics_pull_token = excluded.metrics_pull_token,
           updated_at = excluded.updated_at`,
       )
         .bind(
           slug,
-          body.webhookUrl ?? null,
-          body.webhookSecret ?? null,
-          body.metricsPullUrl ?? null,
-          body.metricsPullToken ?? null,
+          nextWebhookUrl,
+          nextWebhookSecret,
+          nextMetricsPullUrl,
+          nextMetricsPullToken,
           now,
         )
         .run();
@@ -142,15 +221,54 @@ export async function handleClientRoutes(
     if (!canAccessTenant(auth, slug) || !hasCapability(auth, "canManageMediaLibrary", slug)) {
       return forbiddenResponse("Missing tenant access or canManageMediaLibrary capability");
     }
-    const ext = (url.searchParams.get("ext") || "png").replace(/[^a-z0-9]/gi, "") || "png";
-    const r2Key = `brands/${slug}/logo.${ext}`;
-    await putResponseBodyToR2(
-      env.REELCRAFT_BUCKET,
-      r2Key,
-      request,
-      request.headers.get("Content-Type") || mimeFromKey(r2Key),
-    );
-    return jsonResponse({ ok: true, r2Ref: `r2:${r2Key}`, r2Key });
+    const MAX_LOGO_BYTES = 2 * 1024 * 1024; // 2 MiB
+    const rawBuf = await request.arrayBuffer();
+    if (rawBuf.byteLength === 0) {
+      return jsonResponse({ error: "Empty logo payload" }, 400);
+    }
+    if (rawBuf.byteLength > MAX_LOGO_BYTES) {
+      return jsonResponse({ error: "Logo exceeds 2 MiB size limit" }, 413);
+    }
+    const bytes = new Uint8Array(rawBuf);
+    let detected: { ext: "png" | "jpg" | "webp"; mime: string } | null = null;
+    if (
+      bytes.length >= 8 &&
+      bytes[0] === 0x89 &&
+      bytes[1] === 0x50 &&
+      bytes[2] === 0x4e &&
+      bytes[3] === 0x47 &&
+      bytes[4] === 0x0d &&
+      bytes[5] === 0x0a &&
+      bytes[6] === 0x1a &&
+      bytes[7] === 0x0a
+    ) {
+      detected = { ext: "png", mime: "image/png" };
+    } else if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+      detected = { ext: "jpg", mime: "image/jpeg" };
+    } else if (
+      bytes.length >= 12 &&
+      bytes[0] === 0x52 &&
+      bytes[1] === 0x49 &&
+      bytes[2] === 0x46 &&
+      bytes[3] === 0x46 &&
+      bytes[8] === 0x57 &&
+      bytes[9] === 0x45 &&
+      bytes[10] === 0x42 &&
+      bytes[11] === 0x50
+    ) {
+      detected = { ext: "webp", mime: "image/webp" };
+    }
+    if (!detected) {
+      return jsonResponse(
+        { error: "Invalid logo image format: only PNG, JPEG, and WebP magic bytes are accepted" },
+        400,
+      );
+    }
+    const r2Key = `brands/${slug}/logo.${detected.ext}`;
+    await env.REELCRAFT_BUCKET.put(r2Key, rawBuf, {
+      httpMetadata: { contentType: detected.mime },
+    });
+    return jsonResponse({ ok: true, r2Ref: `r2:${r2Key}`, r2Key, contentType: detected.mime, sizeBytes: rawBuf.byteLength });
   }
 
   // --- Phase 2: Incremental Google Drive Sync ---

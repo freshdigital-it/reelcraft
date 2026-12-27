@@ -115,7 +115,7 @@ export function getBuiltinBlenderPreset(slug: string): BuiltinBlenderPreset | nu
   return BUILTIN_BLENDER_PRESETS.find((p) => p.slug === slug) ?? null;
 }
 
-export const BlenderPresetOverrideSchema = z.record(z.unknown());
+export const BlenderPresetOverrideSchema = z.record(z.string(), z.unknown());
 
 /**
  * Merges a named Blender preset with explicit per-scene overrides.

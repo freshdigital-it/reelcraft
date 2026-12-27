@@ -128,6 +128,7 @@ export async function deliverMp4AndNotifyWebhook(params: {
           headers: uploadHeaders,
           body: mp4Buf,
           redirect: "error",
+          signal: AbortSignal.timeout(30_000),
         });
         if (!uploadResp.ok) {
           return {
@@ -197,6 +198,7 @@ export async function deliverMp4AndNotifyWebhook(params: {
     headers,
     body: rawBody,
     redirect: "error",
+    signal: AbortSignal.timeout(15_000),
   });
 
   if (!hookResp.ok) {

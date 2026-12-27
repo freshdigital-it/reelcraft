@@ -253,7 +253,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
                       <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 4 }}>
                         <AlertTriangle
                           size={12}
-                          color={g.severity === "critical" ? "#dc2626" : "#b45309"}
+                          color={g.severity === "critical" ? "var(--danger)" : "var(--warn)"}
                           style={{ verticalAlign: "-2px", marginRight: 4 }}
                           aria-hidden="true"
                         />

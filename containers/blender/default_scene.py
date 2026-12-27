@@ -50,4 +50,14 @@ if "Cube" in bpy.data.objects:
     cube.rotation_euler = (0.0, 0.0, math.tau)
     cube.keyframe_insert(data_path="rotation_euler", frame=max(scene.frame_start + 1, scene.frame_end))
 
-bpy.ops.render.render(animation=(scene.frame_end > scene.frame_start), write_still=(scene.frame_end == scene.frame_start))
+# When renderFrames is supplied (e.g. 2x2 contact sheet), render each target keyframe on the full timeline
+# in a single Blender startup instead of collapsing frame_start..frame_end.
+render_frames = cfg.get("renderFrames")
+if isinstance(render_frames, list) and len(render_frames) > 0:
+    for raw_frame in render_frames:
+        frame_num = int(raw_frame)
+        scene.frame_set(frame_num)
+        scene.render.filepath = os.path.join(cfg["outDir"], f"frame_{frame_num:04d}.png")
+        bpy.ops.render.render(write_still=True)
+else:
+    bpy.ops.render.render(animation=(scene.frame_end > scene.frame_start), write_still=(scene.frame_end == scene.frame_start))

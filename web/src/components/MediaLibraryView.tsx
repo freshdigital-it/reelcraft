@@ -1,19 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
-import {
-  CheckCircle2,
-  Eye,
-  Film,
-  Image as ImageIcon,
-  Plus,
-  RefreshCw,
-  Search,
-  ShieldCheck,
-  Sparkles,
-  X,
-  XCircle,
-} from "lucide-react";
+import { RefreshCw, Search, Sparkles, X } from "lucide-react";
 import type { SceneSpec } from "../../../src/types";
-import { mediaUrl, studioFetch } from "../api-base";
+import { studioFetch } from "../api-base";
 import { pickStudioText, type StudioUiLang } from "../host-context";
 import type {
   AssetSegmentItem,
@@ -21,6 +9,8 @@ import type {
   CatalogAssetItem,
   StudioCapabilities,
 } from "../types";
+import { MediaAssetCard } from "./MediaAssetCard";
+import { MediaAssetPreviewModal } from "./MediaAssetPreviewModal";
 
 interface MediaLibraryViewProps {
   lang?: StudioUiLang;
@@ -251,11 +241,7 @@ export const MediaLibraryView: React.FC<MediaLibraryViewProps> = ({
         </div>
         <div className="toolbar-group">
           {capabilities.canUseReelcraftStudio ? (
-            <button
-              type="button"
-              className="btn"
-              onClick={() => setShowAutoDraft((v) => !v)}
-            >
+            <button type="button" className="btn" onClick={() => setShowAutoDraft((v) => !v)}>
               <Sparkles size={13} aria-hidden="true" /> Auto-Draft Storyboard
             </button>
           ) : null}
@@ -327,11 +313,7 @@ export const MediaLibraryView: React.FC<MediaLibraryViewProps> = ({
           />
         </div>
         <div className="chip-row">
-          <button
-            type="button"
-            className={`chip ${mediaKind === "" ? "active" : ""}`}
-            onClick={() => setMediaKind("")}
-          >
+          <button type="button" className={`chip ${mediaKind === "" ? "active" : ""}`} onClick={() => setMediaKind("")}>
             Semua
           </button>
           <button
@@ -348,11 +330,7 @@ export const MediaLibraryView: React.FC<MediaLibraryViewProps> = ({
           >
             Foto
           </button>
-          <button
-            type="button"
-            className={`chip ${unusedOnly ? "active" : ""}`}
-            onClick={() => setUnusedOnly((v) => !v)}
-          >
+          <button type="button" className={`chip ${unusedOnly ? "active" : ""}`} onClick={() => setUnusedOnly((v) => !v)}>
             Unused (0x)
           </button>
           <button
@@ -382,244 +360,32 @@ export const MediaLibraryView: React.FC<MediaLibraryViewProps> = ({
       {loading ? (
         <div className="empty-state">Memuat katalog media...</div>
       ) : items.length === 0 ? (
-        <div className="empty-state">
-          Belum ada aset terindeks yang cocok dengan filter ini.
-        </div>
+        <div className="empty-state">Belum ada aset terindeks yang cocok dengan filter ini.</div>
       ) : (
         <div className="catalog-grid">
-          {items.map((asset) => {
-            const thumb = mediaUrl(
-              asset.contactSheetUrl || (asset.mediaKind === "photo" ? asset.proxyUrl : null),
-            );
-            return (
-              <article key={asset.assetId} className="asset-card">
-                <div className="asset-thumb">
-                  {thumb ? (
-                    <img src={thumb} alt={asset.fileName} loading="lazy" />
-                  ) : (
-                    <div className="asset-thumb-placeholder">
-                      {asset.mediaKind === "photo" ? (
-                        <ImageIcon size={24} color="#64748b" />
-                      ) : (
-                        <Film size={24} color="#64748b" />
-                      )}
-                    </div>
-                  )}
-                  <div className="asset-thumb-badges">
-                    <span className="pill">
-                      {asset.mediaKind === "photo"
-                        ? "Foto"
-                        : `${asset.durationSec ? `${asset.durationSec}s` : "Video"}`}
-                    </span>
-                    <span className={`pill ${asset.usedCount === 0 ? "pill-pass" : ""}`}>
-                      {asset.usedCount}x
-                    </span>
-                  </div>
-                </div>
-
-                <div className="asset-body">
-                  <div className="asset-title" title={asset.fileName}>
-                    {asset.fileName}
-                  </div>
-                  <div className="asset-cluster">{asset.projectCluster}</div>
-                  {asset.summary ? <p className="asset-summary">{asset.summary}</p> : null}
-                  <div className="asset-tags">
-                    {asset.approvedForAds ? (
-                      <span className="pill pill-pass">
-                        <ShieldCheck size={11} aria-hidden="true" /> Ads
-                      </span>
-                    ) : null}
-                    {asset.usableForOutro ? <span className="pill">Outro</span> : null}
-                    {asset.defects.slice(0, 2).map((d) => (
-                      <span key={d} className="pill pill-fail">
-                        {d}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="asset-actions">
-                  <button
-                    type="button"
-                    className="btn"
-                    style={{ height: 28, flex: 1 }}
-                    onClick={() => void openPreview(asset)}
-                  >
-                    <Eye size={12} aria-hidden="true" /> Preview
-                  </button>
-                  {hasActiveJob && capabilities.canUseReelcraftStudio ? (
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      style={{ height: 28, flex: 1 }}
-                      onClick={() => addAssetToTimeline(asset)}
-                    >
-                      <Plus size={12} aria-hidden="true" /> Timeline
-                    </button>
-                  ) : null}
-                </div>
-              </article>
-            );
-          })}
+          {items.map((asset) => (
+            <MediaAssetCard
+              key={asset.assetId}
+              asset={asset}
+              canAddToTimeline={hasActiveJob && capabilities.canUseReelcraftStudio}
+              onPreview={(a) => void openPreview(a)}
+              onAddToTimeline={(a) => addAssetToTimeline(a)}
+            />
+          ))}
         </div>
       )}
 
       {selectedAsset ? (
-        <div
-          className="modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label={`Preview ${selectedAsset.fileName}`}
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setSelectedAsset(null);
-          }}
-        >
-          <div className="modal-card">
-            <div className="modal-header">
-              <div>
-                <div style={{ fontWeight: 700, fontSize: 15 }}>{selectedAsset.fileName}</div>
-                <div style={{ fontSize: 12, color: "var(--muted)" }}>
-                  {selectedAsset.folderPath} · {selectedAsset.usedCount}x digunakan
-                </div>
-              </div>
-              <button
-                type="button"
-                className="btn"
-                style={{ height: 28, padding: "0 8px" }}
-                aria-label="Tutup preview aset"
-                onClick={() => setSelectedAsset(null)}
-              >
-                <X size={14} aria-hidden="true" />
-              </button>
-            </div>
-
-            <div className="modal-grid">
-              <div className="modal-media">
-                {selectedAsset.mediaKind === "video" && selectedAsset.proxyUrl ? (
-                  <video
-                    src={mediaUrl(selectedAsset.proxyUrl)}
-                    controls
-                    playsInline
-                    style={{ width: "100%", maxHeight: 380, borderRadius: 10, background: "#0f172a" }}
-                  />
-                ) : selectedAsset.proxyUrl ? (
-                  <img
-                    src={mediaUrl(selectedAsset.proxyUrl)}
-                    alt={selectedAsset.fileName}
-                    style={{ width: "100%", maxHeight: 380, objectFit: "contain", borderRadius: 10, background: "#0f172a" }}
-                  />
-                ) : (
-                  <div className="empty-state">Proxy 480p belum tersedia.</div>
-                )}
-
-                {capabilities.canManageMediaLibrary ? (
-                  <div className="curation-bar">
-                    <button
-                      type="button"
-                      className={`btn ${selectedAsset.approvedForAds ? "btn-approve" : ""}`}
-                      onClick={() =>
-                        void patchCuration(selectedAsset, {
-                          approvedForAds: !selectedAsset.approvedForAds,
-                        })
-                      }
-                    >
-                      <CheckCircle2 size={13} aria-hidden="true" />{" "}
-                      {selectedAsset.approvedForAds ? "Approved Ads" : "Tandai Approved Ads"}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn"
-                      onClick={() =>
-                        void patchCuration(selectedAsset, {
-                          usableForOutro: !selectedAsset.usableForOutro,
-                        })
-                      }
-                    >
-                      {selectedAsset.usableForOutro ? "Hapus Flag Outro" : "Tandai Outro"}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-danger"
-                      onClick={() =>
-                        void patchCuration(selectedAsset, {
-                          curationStatus:
-                            selectedAsset.curationStatus === "rejected" ? "active" : "rejected",
-                        })
-                      }
-                    >
-                      <XCircle size={13} aria-hidden="true" />{" "}
-                      {selectedAsset.curationStatus === "rejected" ? "Pulihkan" : "Reject"}
-                    </button>
-                  </div>
-                ) : null}
-              </div>
-
-              <div className="modal-meta">
-                {selectedAsset.summary ? (
-                  <div className="meta-block">
-                    <div className="field-label">Ringkasan Visual</div>
-                    <div>{selectedAsset.summary}</div>
-                  </div>
-                ) : null}
-
-                {segments.length > 0 ? (
-                  <div className="meta-block">
-                    <div className="field-label">Peta Segmen ({segments.length})</div>
-                    <div className="segment-list">
-                      {segments.map((seg) => (
-                        <div key={seg.segmentId} className="segment-row">
-                          <div>
-                            <div className="tabular" style={{ fontWeight: 700, fontSize: 12 }}>
-                              {seg.startSec}s - {seg.endSec}s · {seg.shotType || "shot"}
-                            </div>
-                            <div style={{ fontSize: 11.5, color: "var(--muted)" }}>{seg.description}</div>
-                          </div>
-                          {hasActiveJob && capabilities.canUseReelcraftStudio ? (
-                            <button
-                              type="button"
-                              className="btn"
-                              style={{ height: 26, padding: "0 8px" }}
-                              onClick={() => {
-                                addAssetToTimeline(
-                                  selectedAsset,
-                                  seg.startSec,
-                                  Math.max(1.5, Number((seg.endSec - seg.startSec).toFixed(1))),
-                                );
-                                setSelectedAsset(null);
-                              }}
-                            >
-                              <Plus size={12} aria-hidden="true" /> Pakai
-                            </button>
-                          ) : null}
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                ) : null}
-
-                <div className="meta-block">
-                  <div className="field-label">Riwayat Pemakaian ({usageHistory.length})</div>
-                  {usageHistory.length === 0 ? (
-                    <div style={{ fontSize: 12, color: "var(--muted)" }}>
-                      Belum pernah dipakai di konten mana pun.
-                    </div>
-                  ) : (
-                    <div className="segment-list">
-                      {usageHistory.map((u) => (
-                        <div key={u.usageId} className="segment-row">
-                          <span style={{ fontWeight: 600 }}>{u.contentFormat}</span>
-                          <span className="tabular" style={{ fontSize: 11.5, color: "var(--muted)" }}>
-                            {u.jobId || u.contentTaskId || "-"} · {u.usedAt.slice(0, 10)}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
+        <MediaAssetPreviewModal
+          asset={selectedAsset}
+          segments={segments}
+          usageHistory={usageHistory}
+          capabilities={capabilities}
+          hasActiveJob={hasActiveJob}
+          onClose={() => setSelectedAsset(null)}
+          onPatchCuration={(a, patch) => void patchCuration(a, patch)}
+          onUseSegment={(a, start, dur) => addAssetToTimeline(a, start, dur)}
+        />
       ) : null}
     </section>
   );

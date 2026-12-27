@@ -6,6 +6,6 @@
   "backgroundColor": "#111113",
   "textColor": "#FFFFFF",
   "fontFamily": "Inter, Arial, sans-serif",
-  "logoSrc": "",
+  "logoSrc": "https://example.com/logo.png",
   "whatsappCtaLabel": "Contact via WhatsApp"
 }

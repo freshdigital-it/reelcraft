@@ -171,7 +171,7 @@ export const InteractiveStage: React.FC<InteractiveStageProps> = ({
                   right: 10,
                   bottom: 10,
                   background: "rgba(37,99,235,0.92)",
-                  color: "#fff",
+                  color: "var(--on-solid)",
                   padding: "6px 10px",
                   borderRadius: 8,
                   display: "inline-flex",
@@ -200,7 +200,7 @@ export const InteractiveStage: React.FC<InteractiveStageProps> = ({
               width: "100%",
               height: "100%",
               overflow: "auto",
-              background: "#18181b",
+              background: "var(--surface-media)",
               borderRadius: 10,
               padding: 12,
             }}

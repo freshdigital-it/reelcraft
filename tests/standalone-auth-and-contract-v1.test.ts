@@ -26,6 +26,8 @@ function createFullSqliteD1() {
     "migrations/0001_init.sql",
     "migrations/0002_media_intelligence.sql",
     "migrations/0003_standalone_auth_and_webhooks.sql",
+    "migrations/0004_gates_lexicon_presets.sql",
+    "migrations/0005_tenant_scoped_daily_attribution.sql",
   ]) {
     sqlite.exec(readFileSync(resolve(process.cwd(), file), "utf8"));
   }
@@ -131,7 +133,7 @@ describe("Standalone Auth: Email/Password, 2FA TOTP, Google OAuth PKCE, Workspac
     expect(health.features.googleOAuth).toBe(true);
     expect(health.features.totp2fa).toBe(true);
 
-    // 2. First user registers -> becomes platform admin + default workspace owner
+    // 2. First user registers publicly -> regular workspace owner (NOT platform admin; admin requires dedicated bootstrap)
     const regAdmin = await handleApiRequest(
       new Request("https://studio.example.com/api/auth/register", {
         method: "POST",
@@ -151,7 +153,7 @@ describe("Standalone Auth: Email/Password, 2FA TOTP, Google OAuth PKCE, Workspac
     const adminCookie = extractCookieHeader(regAdmin);
     expect(adminCookie).toContain("rc_session=");
     const adminRegJson = (await regAdmin.json()) as { user: { isPlatformAdmin: boolean } };
-    expect(adminRegJson.user.isPlatformAdmin).toBe(true);
+    expect(adminRegJson.user.isPlatformAdmin).toBe(false);
 
     // 2b. Anti-takeover: registering with an existing workspaceSlug MUST return 409 Conflict
     const takeoverAttempt = await handleApiRequest(

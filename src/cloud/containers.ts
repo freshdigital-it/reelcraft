@@ -4,6 +4,7 @@ import { VideoSpecSchema } from "../types.js";
 import { normalizeScenes } from "../validator-core.js";
 import { mintRunCallbackToken } from "./auth.js";
 import type {
+  BlenderContactSheetRpcPayload,
   BlenderRenderRpcPayload,
   CloudEnv,
   ContainerInspectResponse,
@@ -339,6 +340,44 @@ export class BlenderRenderContainer extends DurableObject<CloudEnv> {
         return {
           ok: false,
           error: data.error || `BLENDER_CONTAINER_HTTP_${res.status}`,
+        };
+      }
+      return data;
+    } finally {
+      try {
+        await container.destroy();
+      } catch {
+        // Scale-to-zero best effort
+      }
+    }
+  }
+
+  async renderContactSheet(
+    payload: BlenderContactSheetRpcPayload,
+  ): Promise<ContainerRenderResponse> {
+    const container = this.getContainer();
+    try {
+      if (!container.running) {
+        container.start({ enableInternet: true });
+      }
+      const port = container.getTcpPort(8080);
+      await waitForContainerHealth(port, 45_000);
+
+      const res = await port.fetch(
+        new Request("http://container/contact-sheet", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ...payload,
+            blender: JSON.parse(payload.blenderJson),
+          }),
+        }),
+      );
+      const data = (await res.json().catch(() => ({}))) as ContainerRenderResponse;
+      if (!res.ok) {
+        return {
+          ok: false,
+          error: data.error || `BLENDER_CONTACT_SHEET_HTTP_${res.status}`,
         };
       }
       return data;

@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   createBrowserRouter,
+  Link,
   Navigate,
   Outlet,
   useLocation,
@@ -113,6 +114,15 @@ const WorkspaceLayout: React.FC = () => {
   const authState = sessionQuery.data?.authState ?? "loading";
   const session = sessionQuery.data?.session ?? null;
   const clientsQuery = useClientsQuery(authState === "authenticated");
+  const prevUserKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const currentKey = session ? `${session.userId ?? session.identity}` : null;
+    if (prevUserKeyRef.current !== null && prevUserKeyRef.current !== currentKey) {
+      queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== "session" });
+    }
+    prevUserKeyRef.current = currentKey;
+  }, [session, queryClient]);
 
   useEffect(() => {
     applyStudioThemeAndLang(theme, lang);
@@ -133,6 +143,7 @@ const WorkspaceLayout: React.FC = () => {
       <AuthScreen
         mode="login"
         onAuthenticated={() => {
+          queryClient.clear();
           void queryClient.invalidateQueries({ queryKey: ["session"] });
         }}
       />
@@ -145,6 +156,7 @@ const WorkspaceLayout: React.FC = () => {
         mode="2fa"
         identityEmail={session?.identity}
         onAuthenticated={() => {
+          queryClient.clear();
           void queryClient.invalidateQueries({ queryKey: ["session"] });
         }}
       />
@@ -190,6 +202,10 @@ const WorkspaceLayout: React.FC = () => {
           onSessionUpdated={() => {
             void queryClient.invalidateQueries({ queryKey: ["session"] });
           }}
+          onLoggedOut={() => {
+            queryClient.clear();
+            void queryClient.invalidateQueries({ queryKey: ["session"] });
+          }}
         />
       ) : null}
     </>
@@ -229,12 +245,91 @@ const SettingsRoute: React.FC = () => {
   return <SettingsPage lang={lang} capabilities={capabilities} />;
 };
 
+const PublicLegalPage: React.FC<{ title: string; sections: Array<{ heading: string; body: string }> }> = ({
+  title,
+  sections,
+}) => (
+  <main className="mx-auto flex min-h-screen w-full max-w-2xl flex-col gap-5 px-6 py-10 text-text">
+    <div className="flex items-center justify-between gap-4 border-b border-border pb-4">
+      <h1 className="text-xl font-bold tracking-tight">{title}</h1>
+      <Link to="/" className="text-xs font-semibold text-primary hover:underline">
+        Back to ReelCraft Studio
+      </Link>
+    </div>
+    {sections.map((s) => (
+      <section key={s.heading} className="flex flex-col gap-1.5">
+        <h2 className="text-sm font-bold text-text">{s.heading}</h2>
+        <p className="text-xs leading-relaxed text-muted">{s.body}</p>
+      </section>
+    ))}
+  </main>
+);
+
+const PrivacyPage: React.FC = () => (
+  <PublicLegalPage
+    title="Privacy Policy"
+    sections={[
+      {
+        heading: "Workspace Data Isolation",
+        body: "ReelCraft isolates media assets, creative attribution metrics, and render jobs per tenant workspace. Secrets and integration tokens are encrypted at rest and never exposed in client responses.",
+      },
+      {
+        heading: "Authentication & Sessions",
+        body: "Session cookies are HttpOnly and scoped to your deployment origin. Signing out revokes the active server session and clears local client cache.",
+      },
+      {
+        heading: "Contact",
+        body: "For data deletion or privacy requests, contact your workspace administrator or PT Fresh Digital Sejahtera.",
+      },
+    ]}
+  />
+);
+
+const TermsPage: React.FC = () => (
+  <PublicLegalPage
+    title="Terms of Service"
+    sections={[
+      {
+        heading: "Authorized Use",
+        body: "Access to ReelCraft Studio is restricted to authorized workspace members. You are responsible for ensuring uploaded media assets and brand kits comply with applicable rights and licenses.",
+      },
+      {
+        heading: "Render Pipeline & Availability",
+        body: "Video rendering, 3D scene processing, and webhook deliveries are executed according to workspace quotas and quality gates.",
+      },
+    ]}
+  />
+);
+
+const NotFoundPage: React.FC = () => (
+  <main className="auth-shell">
+    <section className="auth-card flex flex-col items-center gap-3 p-6 text-center">
+      <div className="text-3xl font-bold tracking-tight text-text tabular-nums">404</div>
+      <h1 className="text-base font-bold text-text">Page not found</h1>
+      <p className="text-xs text-muted">
+        The studio route you requested does not exist or has been moved.
+      </p>
+      <Link to="/" className="btn btn-primary mt-1">
+        Return to Studio
+      </Link>
+    </section>
+  </main>
+);
+
 export function createStudioRouter() {
   return createBrowserRouter(
     [
       {
         path: "/",
         element: <LegacyEntryRedirect />,
+      },
+      {
+        path: "/privacy",
+        element: <PrivacyPage />,
+      },
+      {
+        path: "/terms",
+        element: <TermsPage />,
       },
       {
         path: "/w/:clientSlug",
@@ -250,7 +345,7 @@ export function createStudioRouter() {
       },
       {
         path: "*",
-        element: <LegacyEntryRedirect />,
+        element: <NotFoundPage />,
       },
     ],
     { basename: resolveStudioBasename() },
