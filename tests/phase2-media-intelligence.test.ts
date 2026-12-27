@@ -40,9 +40,13 @@ function createSqliteD1() {
   const m1 = readFileSync(resolve(process.cwd(), "migrations/0001_init.sql"), "utf8");
   const m2 = readFileSync(resolve(process.cwd(), "migrations/0002_media_intelligence.sql"), "utf8");
   const m3 = readFileSync(resolve(process.cwd(), "migrations/0003_standalone_auth_and_webhooks.sql"), "utf8");
+  const m4 = readFileSync(resolve(process.cwd(), "migrations/0004_gates_lexicon_presets.sql"), "utf8");
+  const m5 = readFileSync(resolve(process.cwd(), "migrations/0005_tenant_scoped_daily_attribution.sql"), "utf8");
   sqlite.exec(m1);
   sqlite.exec(m2);
   sqlite.exec(m3);
+  sqlite.exec(m4);
+  sqlite.exec(m5);
 
   const db = {
     sqlite,

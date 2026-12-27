@@ -2,7 +2,6 @@ import React, { useEffect, useState } from "react";
 import {
   Box,
   CheckCircle2,
-  Grid2x2,
   Plus,
   Sparkles,
   XCircle,
@@ -27,6 +26,7 @@ import {
 } from "../../queries/studio-queries";
 import { useEditorStore } from "../../stores/editor-store";
 import type { JobDetail, StudioCapabilities } from "../../types";
+import { ContactSheetPanel } from "./ContactSheetPanel";
 
 export interface Blender3dStageProps {
   lang: StudioUiLang;
@@ -363,31 +363,16 @@ export const Blender3dStage: React.FC<Blender3dStageProps> = ({
 
       {/* Right column: Contact Sheet preview + Gate 2 decision */}
       <div className="flex flex-col gap-4">
-        <Card className="flex flex-col gap-3 p-4">
-          <div className="flex items-center gap-2">
-            <Grid2x2 size={15} className="text-primary" aria-hidden="true" />
-            <h2 className="text-sm font-bold text-text">{t("Contact Sheet (2x2)", "Contact Sheet (2x2)")}</h2>
-          </div>
-
-          {job.contactSheetUrl ? (
-            <div className="overflow-hidden rounded-lg border border-border bg-surface-2">
-              <img
-                src={job.contactSheetUrl}
-                alt={t("Contact Sheet keyframe 3D", "3D keyframe contact sheet")}
-                className="w-full h-auto object-contain"
-              />
-            </div>
-          ) : (
-            <EmptyState
-              title={t("Contact sheet belum dirender.", "Contact sheet not rendered yet.")}
-              action={
-                <Button variant="primary" size="sm" onClick={onJumpToRender}>
-                  {t("Lanjut ke Render / QC", "Go to Render / QC")}
-                </Button>
-              }
-            />
-          )}
-        </Card>
+        <ContactSheetPanel
+          lang={lang}
+          jobId={job.jobId}
+          contactSheetUrl={job.contactSheetUrl}
+          gate={gate}
+          activeSceneId={activeScene?.id ?? null}
+          has3dScene={scenes3d.length > 0}
+          capabilities={capabilities}
+          onJumpToRender={onJumpToRender}
+        />
 
         <Card className="flex flex-col gap-3 p-4">
           <div className="flex items-center justify-between gap-2">

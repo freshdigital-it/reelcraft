@@ -2,6 +2,7 @@ import { handleApiRequest } from "./api.js";
 import { syncClientPerformance } from "./attribution.js";
 import { BlenderRenderContainer, RemotionRenderContainer } from "./containers.js";
 import type { CloudEnv } from "./env.js";
+import { applySecurityHeaders } from "./security-headers.js";
 import { SESSION_COOKIE_NAME, extractCookieValue } from "./standalone-auth.js";
 
 export { BlenderRenderContainer, RemotionRenderContainer };
@@ -40,10 +41,13 @@ export default {
             error: msg,
           }),
         );
-        return new Response(JSON.stringify({ error: "Internal server error" }), {
-          status: 500,
-          headers: { "Content-Type": "application/json; charset=utf-8" },
-        });
+        return applySecurityHeaders(
+          new Response(JSON.stringify({ error: "Internal server error" }), {
+            status: 500,
+            headers: { "Content-Type": "application/json; charset=utf-8" },
+          }),
+          { isPrivate: true },
+        );
       }
     }
 
@@ -77,11 +81,14 @@ export default {
           .replace(/(src|href)="\.\/assets\//g, `$1="${prefix}/assets/`);
         const headers = new Headers(resp.headers);
         headers.delete("Content-Length");
-        return new Response(rewritten, { status: resp.status, statusText: resp.statusText, headers });
+        return applySecurityHeaders(
+          new Response(rewritten, { status: resp.status, statusText: resp.statusText, headers }),
+          { isHtml: true },
+        );
       }
-      return resp;
+      return applySecurityHeaders(resp, { isHtml: contentType.includes("text/html") });
     }
-    return new Response("ReelCraft Cloud Worker", { status: 200 });
+    return applySecurityHeaders(new Response("ReelCraft Cloud Worker", { status: 200 }), { isHtml: false });
   },
 
   async scheduled(_controller: ScheduledController, env: CloudEnv, _ctx: ExecutionContext): Promise<void> {

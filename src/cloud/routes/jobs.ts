@@ -24,6 +24,7 @@ import {
 import type { CloudEnv } from "../env.js";
 import { generateAutoDraftStoryboard } from "../planning-tools.js";
 import { validateSafeOutboundHttpsUrl } from "../url-guard.js";
+import { decryptIntegrationSecret } from "../standalone-auth.js";
 import { deliverMp4AndNotifyWebhook, type UploadTicketSpec } from "../webhooks.js";
 import {
   ensureDriveAssetCached,
@@ -226,6 +227,20 @@ async function formatJobDetail(env: CloudEnv, row: JobRow) {
   };
 }
 
+async function findBlockingGates(env: CloudEnv, jobId: string): Promise<Array<{ gate_key: string; status: string }>> {
+  try {
+    const res = await env.REELCRAFT_DB.prepare(
+      `SELECT gate_key, status FROM job_gates WHERE job_id = ? AND gate_key IN ('vo', 'contact_sheet') AND status != 'approved'`,
+    )
+      .bind(jobId)
+      .all<{ gate_key: string; status: string }>();
+    return res.results ?? [];
+  } catch {
+    // Migration 0004 optional for legacy fixtures
+    return [];
+  }
+}
+
 async function dispatchJobRender(
   env: CloudEnv,
   auth: AuthContext,
@@ -233,6 +248,37 @@ async function dispatchJobRender(
   jobRow: JobRow,
   requestedTarget?: RenderTarget,
 ): Promise<Response> {
+  // Enforce server-side VO & contact-sheet review gates before render dispatch
+  const blockingGates = await findBlockingGates(env, jobRow.job_id);
+  if (blockingGates.length > 0) {
+    return jsonResponse(
+      {
+        started: false,
+        error: "Cannot dispatch render: required VO or contact-sheet gate is not approved",
+        blockingGates,
+      },
+      409,
+    );
+  }
+
+  // Prevent parallel duplicate dispatch: enforce at most 1 active run per job
+  const activeRun = await env.REELCRAFT_DB.prepare(
+    `SELECT run_id, status FROM render_runs WHERE job_id = ? AND status IN ('queued', 'running') LIMIT 1`,
+  )
+    .bind(jobRow.job_id)
+    .first<{ run_id: string; status: string }>();
+  if (activeRun) {
+    return jsonResponse(
+      {
+        started: false,
+        error: "A render run is already active for this job",
+        activeRunId: activeRun.run_id,
+        activeStatus: activeRun.status,
+      },
+      409,
+    );
+  }
+
   const spec = VideoSpecSchema.parse(JSON.parse(jobRow.spec_json));
   const brandRow = await env.REELCRAFT_DB.prepare(`SELECT * FROM brand_kits WHERE slug = ?`)
     .bind(spec.client)
@@ -342,6 +388,7 @@ async function dispatchJobRender(
       hold_reason = NULL,
       render_logs_json = ?,
       render_error = NULL,
+      active_run_id = ?,
       updated_at = ?
      WHERE job_id = ?`,
   )
@@ -351,6 +398,7 @@ async function dispatchJobRender(
       decision.provider,
       decision.tier,
       JSON.stringify(initialLogs),
+      runId,
       now,
       spec.jobId,
     )
@@ -804,6 +852,18 @@ export async function handleJobRoutes(
       );
     }
 
+    const blockingGates = await findBlockingGates(env, jobId);
+    if (blockingGates.length > 0) {
+      return jsonResponse(
+        {
+          ok: false,
+          error: "Cannot approve job: required VO or contact-sheet gate is not approved",
+          blockingGates,
+        },
+        409,
+      );
+    }
+
     const body = safeJsonParse<{
       note?: string;
       pushToReporting?: boolean;
@@ -833,7 +893,9 @@ export async function handleJobRoutes(
           .bind(row.client_slug)
           .first<{ webhook_url: string | null; webhook_secret: string | null }>();
         wsWebhookUrl = integ?.webhook_url ?? null;
-        wsWebhookSecret = integ?.webhook_secret ?? null;
+        wsWebhookSecret = integ?.webhook_secret
+          ? await decryptIntegrationSecret(integ.webhook_secret, env)
+          : null;
       } catch {
         // Optional migration 0003 table
       }

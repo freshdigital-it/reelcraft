@@ -64,7 +64,7 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
           <span className="pill tabular">{totalSec.toFixed(1)}s</span>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <ZoomIn size={13} color="#94a3b8" />
+          <ZoomIn size={13} color="var(--muted)" />
           <input
             type="range"
             min={24}
@@ -111,7 +111,7 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
                   top: 0,
                   height: 156,
                   width: 2,
-                  background: "#e11d48",
+                  background: "var(--clip-playhead)",
                   zIndex: 20,
                   pointerEvents: "none",
                 }}
@@ -144,11 +144,11 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
                     width: width - 2,
                     background:
                       sc.type === "motion-card" || sc.type === "kinetic-text"
-                        ? "#fce7f3"
-                        : "#dbeafe",
+                        ? "var(--clip-motion)"
+                        : "var(--clip-footage)",
                   }}
                 >
-                  <span style={{ display: "inline-flex", alignItems: "center", gap: 4, overflow: "hidden" }}>
+                  <span className="tabular-nums" style={{ display: "inline-flex", alignItems: "center", gap: 4, overflow: "hidden" }}>
                     <GripVertical size={11} />
                     {sc.headline || sc.type} ({sc.durationSec.toFixed(1)}s)
                   </span>
@@ -175,11 +175,11 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
               );
             })}
             <div
-              className="clip-block"
+              className="clip-block tabular-nums"
               style={{
                 left: sceneCursor * pxPerSec,
                 width: Math.max(36, outroDurationSec * pxPerSec - 2),
-                background: "#dcfce7",
+                background: "var(--clip-outro)",
                 cursor: "default",
               }}
             >
@@ -200,7 +200,7 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
                 style={{
                   left: ov.startSec * pxPerSec,
                   width: Math.max(36, ov.durationSec * pxPerSec),
-                  background: "#ede9fe",
+                  background: "var(--clip-overlay)",
                 }}
                 onMouseDown={(e) => {
                   const startX = e.clientX;
@@ -234,7 +234,7 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
                 style={{
                   left: c.startSec * pxPerSec,
                   width: Math.max(24, (c.endSec - c.startSec) * pxPerSec - 2),
-                  background: "#fef3c7",
+                  background: "var(--clip-vo)",
                   cursor: "pointer",
                 }}
                 onClick={() => onSeekFrame(Math.round(c.startSec * fps))}
@@ -251,7 +251,7 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({
           <div className="track-lane" style={{ width: laneWidth }}>
             <div
               className="clip-block"
-              style={{ left: 0, width: scenesSec * pxPerSec, background: "#e2e8f0", cursor: "default" }}
+              style={{ left: 0, width: scenesSec * pxPerSec, background: "var(--clip-bgm)", cursor: "default" }}
             >
               VO + {hasBgm ? "BGM (Auto-Duck)" : "No BGM"} · {sfxCount} SFX
             </div>

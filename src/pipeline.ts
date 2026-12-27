@@ -238,10 +238,17 @@ export async function runRenderPipeline(
           baseDurSec,
         };
 
+  const chromeMode =
+    process.env.REELCRAFT_CHROME_MODE === "chrome-for-testing"
+      ? ("chrome-for-testing" as const)
+      : undefined;
+  const chromiumOptions = chromeMode ? { gl: "swiftshader" as const } : undefined;
+
   const composition = await selectComposition({
     serveUrl: bundleLocation,
     id: spec.template,
     inputProps,
+    ...(chromeMode ? { chromeMode, chromiumOptions } : {}),
   });
 
   const remotionOut = resolve(jobDir, "remotion-silent.mp4");
@@ -252,6 +259,7 @@ export async function runRenderPipeline(
     outputLocation: remotionOut,
     inputProps,
     concurrency,
+    ...(chromeMode ? { chromeMode, chromiumOptions } : {}),
   });
 
   log("[4/5] Mixing multi-track audio (VO + BGM ducking + SFX) & normalizing (-16.0 LUFS)...");

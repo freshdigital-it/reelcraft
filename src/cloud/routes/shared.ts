@@ -33,6 +33,7 @@ export interface JobRow {
   vo_r2_key: string | null;
   vo_alignment_r2_key: string | null;
   vo_text_hash: string | null;
+  active_run_id?: string | null;
   updated_at: string;
 }
 

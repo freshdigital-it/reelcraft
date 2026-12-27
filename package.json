@@ -18,7 +18,9 @@
     "cf:dry-run": "wrangler deploy --dry-run",
     "cf:types": "wrangler types",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "verify:ui": "node scripts/verify-ui.mjs",
+    "verify:all": "npm run typecheck && npm test && npm run studio:build && npx wrangler deploy --dry-run --containers-rollout=none && npm run verify:ui"
   },
   "dependencies": {
     "@remotion/bundler": "^4.0.0",
@@ -33,7 +35,7 @@
     "react-router": "^8.5.5",
     "remotion": "^4.0.0",
     "tailwindcss": "^4.3.5",
-    "zod": "^3.24.2",
+    "zod": "^4.6.7",
     "zustand": "^5.1.1"
   },
   "devDependencies": {

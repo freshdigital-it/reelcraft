@@ -112,6 +112,7 @@ export interface StudioAuthConfig {
   trustedProxyEnabled: boolean;
   googleOAuthEnabled: boolean;
   totpSupported: boolean;
+  publicSignupEnabled?: boolean;
 }
 
 export interface CatalogAssetItem {

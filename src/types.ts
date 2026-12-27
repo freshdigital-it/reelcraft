@@ -29,7 +29,7 @@ export const BlenderSpecSchema = z.object({
   transparentBg: z.boolean().default(false),
   frameStart: z.number().int().min(1).optional(),
   frameEnd: z.number().int().min(1).optional(),
-  params: z.record(z.unknown()).optional(),
+  params: z.record(z.string(), z.unknown()).optional(),
 });
 
 export type BlenderSpec = z.infer<typeof BlenderSpecSchema>;
@@ -171,7 +171,7 @@ export const VideoSpecSchema = z.object({
       languageCode: z.string().optional(),
       audioSrc: z.string().optional(),
       alignmentJson: z.string().optional(),
-      pronunciationFixes: z.record(z.string()).optional(),
+      pronunciationFixes: z.record(z.string(), z.string()).optional(),
       skipAsrGate: z.boolean().optional(),
     })
     .default({ text: "" }),
@@ -288,9 +288,9 @@ export const BrandKitSchema = z.object({
   locale: z.enum(["id", "en"]).default("id"),
   googleDriveFolderId: z.string().min(1).optional(),
   auditRules: z.array(AuditRuleSchema).optional(),
-  pronunciationLexicon: z.record(z.string()).optional(),
+  pronunciationLexicon: z.record(z.string(), z.string()).optional(),
   defaultVoicePreset: z.string().optional(),
-  voicePresets: z.record(VoicePresetSchema).optional(),
+  voicePresets: z.record(z.string(), VoicePresetSchema).optional(),
   productCatalog: z.array(ProductFactRuleSchema).optional(),
   copyPolicies: CopyPolicySchema.optional(),
   visualPolicy: VisualPolicySchema.optional(),

@@ -1,8 +1,10 @@
 import type { AuthContext } from "../auth.js";
 import type { CloudEnv } from "../env.js";
 import { handleBlenderPresetRoutes } from "./blender-presets.js";
+import { handleContactSheetGenerateRoute } from "./contact-sheet-generate.js";
 import { handleGateRoutes } from "./gates.js";
 import { handleLexiconRoutes } from "./lexicon.js";
+import { handleVoGenerateRoute } from "./vo-generate.js";
 
 export { handleClientRoutes } from "./clients.js";
 export { handleInsightsRoutes } from "./insights.js";
@@ -14,6 +16,7 @@ export { canAccessR2Key, forbiddenResponse, jsonResponse, serveR2WithRange } fro
 /**
  * Modular domain routes for v4 Studio features:
  * - Gate 1 (VO), Gate 2 (3D Contact Sheet), Final QC
+ * - Gate artifact generation (VO preview & 2x2 Contact Sheet)
  * - Workspace Pronunciation Lexicon
  * - Built-in & Workspace Blender 3D Presets
  */
@@ -23,7 +26,14 @@ export async function handleStudioDomainRoutes(
   pathname: string,
   url: URL,
   auth: AuthContext,
+  origin = "",
 ): Promise<Response | null> {
+  const voGenResp = await handleVoGenerateRoute(request, env, pathname, auth);
+  if (voGenResp) return voGenResp;
+
+  const csGenResp = await handleContactSheetGenerateRoute(request, env, pathname, auth, origin);
+  if (csGenResp) return csGenResp;
+
   const gateResp = await handleGateRoutes(request, env, pathname, auth);
   if (gateResp) return gateResp;
 

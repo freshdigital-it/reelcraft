@@ -123,25 +123,25 @@ export const QcExportStage: React.FC<QcExportStageProps> = ({
           {job.qcReport ? (
             <>
               <div className="grid grid-cols-2 gap-2 text-xs">
-                <div className="rounded-md border border-border bg-surface-2 p-2.5">
+                <div className="rounded-md border border-border bg-surface-2 p-3">
                   <div className="text-muted">{t("Durasi", "Duration")}</div>
                   <div className="text-sm font-bold text-text tabular-nums">
                     {job.qcReport.durationSec.toFixed(2)}s
                   </div>
                 </div>
-                <div className="rounded-md border border-border bg-surface-2 p-2.5">
+                <div className="rounded-md border border-border bg-surface-2 p-3">
                   <div className="text-muted">{t("Ukuran", "Size")}</div>
                   <div className="text-sm font-bold text-text tabular-nums">
                     {job.qcReport.sizeMiB.toFixed(2)} MiB
                   </div>
                 </div>
-                <div className="rounded-md border border-border bg-surface-2 p-2.5">
+                <div className="rounded-md border border-border bg-surface-2 p-3">
                   <div className="text-muted">Loudness</div>
                   <div className="text-sm font-bold text-text tabular-nums">
                     {job.qcReport.integratedLufs.toFixed(1)} LUFS
                   </div>
                 </div>
-                <div className="rounded-md border border-border bg-surface-2 p-2.5">
+                <div className="rounded-md border border-border bg-surface-2 p-3">
                   <div className="text-muted">True Peak</div>
                   <div className="text-sm font-bold text-text tabular-nums">
                     {job.qcReport.truePeakDb.toFixed(1)} dBTP
@@ -150,7 +150,7 @@ export const QcExportStage: React.FC<QcExportStageProps> = ({
               </div>
 
               {job.qcReport.reasons.length > 0 ? (
-                <ul className="flex flex-col gap-1 rounded-md border border-danger-border bg-danger-bg p-2.5 text-xs text-danger">
+                <ul className="flex flex-col gap-1 rounded-md border border-danger-border bg-danger-bg p-3 text-xs text-danger">
                   {job.qcReport.reasons.map((r, i) => (
                     <li key={i}>{r}</li>
                   ))}

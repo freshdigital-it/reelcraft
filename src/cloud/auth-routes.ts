@@ -13,6 +13,7 @@ import {
   buildOtpAuthUri,
   buildSessionCookie,
   clearAuthRateLimit,
+  constantTimeEqual,
   createGoogleOAuthStartUrl,
   createUserSession,
   createWorkspaceApiKey,
@@ -187,22 +188,119 @@ export async function handleAuthRoutes(
     });
   }
 
+  // --- Bootstrap Initial Platform Admin (requires dedicated ADMIN_BOOTSTRAP_SECRET) ---
+  if (request.method === "POST" && normalizedPath === "/api/auth/bootstrap-admin") {
+    if (!isJsonContentType(request)) {
+      return json({ error: "Content-Type must be application/json" }, 415);
+    }
+    const configuredSecret = env.ADMIN_BOOTSTRAP_SECRET?.trim() ?? "";
+    if (configuredSecret.length < 16) {
+      return json({ error: "Admin bootstrap is not configured on this deployment" }, 503);
+    }
+    const providedSecret = request.headers.get("X-Admin-Bootstrap-Secret")?.trim() ?? "";
+    if (!providedSecret || !(await constantTimeEqual(providedSecret, configuredSecret))) {
+      return json({ error: "Invalid admin bootstrap secret" }, 403);
+    }
+
+    let rawBody: unknown;
+    try {
+      rawBody = await request.json();
+    } catch {
+      return json({ error: "Invalid JSON body" }, 400);
+    }
+    const parsed = RegisterSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return json({ error: "Invalid bootstrap admin input", issues: parsed.error.issues }, 400);
+    }
+
+    const existingAdmin = await env.REELCRAFT_DB.prepare(
+      `SELECT user_id FROM users WHERE is_platform_admin = 1 LIMIT 1`,
+    ).first<{ user_id: string }>();
+    if (existingAdmin) {
+      return json({ error: "A platform admin already exists" }, 409);
+    }
+
+    const email = parsed.data.email.toLowerCase();
+    const existing = await env.REELCRAFT_DB.prepare(`SELECT user_id FROM users WHERE email = ?`)
+      .bind(email)
+      .first<{ user_id: string }>();
+    if (existing) {
+      return json({ error: "An account with this email already exists" }, 409);
+    }
+
+    const wsName = parsed.data.workspaceName || `${parsed.data.displayName} Studio`;
+    let wsSlug: string;
+    if (parsed.data.workspaceSlug) {
+      const existingBrand = await env.REELCRAFT_DB.prepare(`SELECT slug FROM brand_kits WHERE slug = ?`)
+        .bind(parsed.data.workspaceSlug)
+        .first<{ slug: string }>();
+      if (existingBrand) {
+        return json({ error: "Workspace slug is already taken" }, 409);
+      }
+      wsSlug = parsed.data.workspaceSlug;
+    } else {
+      wsSlug = await allocateUniqueWorkspaceSlug(env, wsName);
+    }
+
+    const { hash, salt } = await hashPassword(parsed.data.password);
+    const userId = `usr_${crypto.randomUUID()}`;
+    const now = new Date().toISOString();
+
+    await env.REELCRAFT_DB.prepare(
+      `INSERT INTO users (
+        user_id, email, display_name, password_hash, password_salt, is_platform_admin, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, 1, ?, ?)`,
+    )
+      .bind(userId, email, parsed.data.displayName, hash, salt, now, now)
+      .run();
+
+    const wsRes = await createNewWorkspaceForUser(env, { slug: wsSlug, name: wsName, userId });
+    if (!wsRes.created) {
+      wsSlug = await allocateUniqueWorkspaceSlug(env, `${wsName}-${randomTokenHex(2)}`);
+      await createNewWorkspaceForUser(env, { slug: wsSlug, name: wsName, userId });
+    }
+
+    const session = await createUserSession(env, {
+      userId,
+      activeWorkspaceSlug: wsSlug,
+      totpVerified: true,
+    });
+
+    return json(
+      {
+        ok: true,
+        user: {
+          userId,
+          email,
+          displayName: parsed.data.displayName,
+          isPlatformAdmin: true,
+          totpEnabled: false,
+        },
+        activeWorkspaceSlug: wsSlug,
+      },
+      201,
+      { "Set-Cookie": buildSessionCookie(session.rawToken, request.url) },
+    );
+  }
+
   // --- Register (Email + Password) ---
   if (request.method === "POST" && normalizedPath === "/api/auth/register") {
     if (!isJsonContentType(request)) {
       return json({ error: "Content-Type must be application/json" }, 415);
     }
-    const parsed = RegisterSchema.safeParse(await request.json().catch(() => ({})));
-    if (!parsed.success) {
-      return json({ error: "Invalid registration input", issues: parsed.error.issues }, 400);
-    }
-
     if (env.ALLOW_PUBLIC_SIGNUP === "false") {
       return json({ error: "Public registration is disabled on this deployment" }, 403);
     }
-
-    const userCount = await env.REELCRAFT_DB.prepare(`SELECT COUNT(*) as cnt FROM users`).first<{ cnt: number }>();
-    const isFirstUser = (userCount?.cnt ?? 0) === 0;
+    let rawBody: unknown;
+    try {
+      rawBody = await request.json();
+    } catch {
+      return json({ error: "Invalid JSON body" }, 400);
+    }
+    const parsed = RegisterSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return json({ error: "Invalid registration input", issues: parsed.error.issues }, 400);
+    }
 
     const email = parsed.data.email.toLowerCase();
     const existing = await env.REELCRAFT_DB.prepare(`SELECT user_id FROM users WHERE email = ?`)
@@ -234,9 +332,9 @@ export async function handleAuthRoutes(
     await env.REELCRAFT_DB.prepare(
       `INSERT INTO users (
         user_id, email, display_name, password_hash, password_salt, is_platform_admin, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, 0, ?, ?)`,
     )
-      .bind(userId, email, parsed.data.displayName, hash, salt, isFirstUser ? 1 : 0, now, now)
+      .bind(userId, email, parsed.data.displayName, hash, salt, now, now)
       .run();
 
     const wsRes = await createNewWorkspaceForUser(env, { slug: wsSlug, name: wsName, userId });
@@ -259,7 +357,7 @@ export async function handleAuthRoutes(
           userId,
           email,
           displayName: parsed.data.displayName,
-          isPlatformAdmin: isFirstUser,
+          isPlatformAdmin: false,
           totpEnabled: false,
         },
         activeWorkspaceSlug: wsSlug,
