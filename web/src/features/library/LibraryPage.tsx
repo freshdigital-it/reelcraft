@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from "react";
-import { useNavigate, useParams } from "react-router";
+import React, { useMemo } from "react";
+import { useNavigate, useParams, useSearchParams } from "react-router";
 import { ArrowUpRight, Box, Film, Settings2 } from "lucide-react";
 import type { SceneSpec } from "../../../../src/types";
 import { MediaLibraryView } from "../../components/MediaLibraryView";
@@ -7,7 +7,6 @@ import {
   Badge,
   Button,
   Card,
-  EmptyState,
   ErrorState,
   Skeleton,
   cn,
@@ -16,6 +15,7 @@ import { pickStudioText, type StudioUiLang } from "../../host-context";
 import { useBlenderPresetsQuery } from "../../queries/studio-queries";
 import { useEditorStore } from "../../stores/editor-store";
 import type { StudioCapabilities } from "../../types";
+import { Asset3dCatalogSection } from "./Asset3dCatalogSection";
 
 export interface LibraryPageProps {
   lang: StudioUiLang;
@@ -75,7 +75,14 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
   const applyScenesEdit = useEditorStore((s) => s.applyScenesEdit);
   const pushNotice = useEditorStore((s) => s.pushNotice);
 
-  const [activeTab, setActiveTab] = useState<LibraryTab>("media");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const activeTab: LibraryTab = searchParams.get("tab") === "assets3d" ? "assets3d" : "media";
+  const setActiveTab = (tab: LibraryTab) => {
+    const next = new URLSearchParams(searchParams);
+    if (tab === "assets3d") next.set("tab", "assets3d");
+    else next.delete("tab");
+    setSearchParams(next, { replace: true });
+  };
   const presetsQuery = useBlenderPresetsQuery(clientSlug, activeTab === "assets3d");
 
   const launchers = useMemo(() => {
@@ -263,31 +270,11 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
             )}
           </div>
 
-          <div className="flex flex-col gap-2.5">
-            <h2 className="text-sm font-bold text-text">
-              {t("Katalog Model Workspace", "Workspace Model Catalog")}
-            </h2>
-            <EmptyState
-              title={t(
-                "Belum ada file aset .glb, .fbx, atau .blend yang terdaftar untuk workspace ini.",
-                "No .glb, .fbx, or .blend asset files are registered for this workspace yet.",
-              )}
-              action={
-                <div className="flex flex-wrap items-center justify-center gap-2">
-                  <Badge tone="neutral">.glb</Badge>
-                  <Badge tone="neutral">.fbx</Badge>
-                  <Badge tone="neutral">.blend</Badge>
-                  <Button
-                    variant="default"
-                    size="sm"
-                    onClick={() => navigate(`/w/${encodeURIComponent(clientSlug)}/projects`)}
-                  >
-                    {t("Buka Projects", "Open Projects")}
-                  </Button>
-                </div>
-              }
-            />
-          </div>
+          <Asset3dCatalogSection
+            clientSlug={clientSlug}
+            lang={lang}
+            canManage={capabilities.canManageMediaLibrary}
+          />
         </div>
       )}
     </div>

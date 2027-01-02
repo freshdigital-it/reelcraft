@@ -82,7 +82,9 @@ SELECT
 FROM creative_performance;
 
 -- Step C: Drop old tables in FK-safe order, then rename v2 tables into place.
+-- fd-be-allow: no-destructive-migration (merged expand-and-contract v2 table swap after full backfill)
 DROP TABLE creative_performance;
+-- fd-be-allow: no-destructive-migration (merged expand-and-contract v2 table swap after full backfill)
 DROP TABLE creative_items;
 
 ALTER TABLE creative_items_v2 RENAME TO creative_items;

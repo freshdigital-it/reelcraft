@@ -1,52 +1,32 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useMemo } from "react";
+import { useSearchParams } from "react-router";
 import { AlertTriangle, BarChart3, Camera, Lock, RefreshCw, TrendingUp } from "lucide-react";
-import { studioFetch } from "../api-base";
+import { Badge, Button, Card, EmptyState, ErrorState, Skeleton, cn } from "../design-system/primitives";
+import { InsightsBarChart, type InsightsBarDatum } from "../features/insights/InsightsBarChart";
+import { InsightsPatternList, confidenceTone, formatPatternLabel } from "../features/insights/InsightsPatternList";
 import { pickStudioText, type StudioUiLang } from "../host-context";
-import type {
-  AgencyPlaybookSummary,
-  CoverageGapSummary,
-  CreativeInsightsSummary,
-  StudioCapabilities,
-} from "../types";
+import {
+  useAgencyPlaybookQuery,
+  useCoverageGapsQuery,
+  useInsightsQuery,
+  useSyncPerformanceMutation,
+} from "../queries/insights-queries";
+import type { StudioCapabilities } from "../types";
 
 interface InsightsViewProps {
   lang?: StudioUiLang;
   clientSlug: string;
   isSuperAdmin: boolean;
   capabilities: StudioCapabilities;
-  onNotify: (msg: string) => void;
+  onNotify: (msg: string, tone?: "info" | "success" | "warn" | "danger") => void;
 }
 
-const PATTERN_LABELS: Record<string, string> = {
-  numeric_proof: "Numeric Proof",
-  before_after: "Before / After",
-  asmr_direct: "ASMR Direct",
-  problem_question: "Problem Question",
-  myth_bust: "Myth Bust",
-  general: "General",
-  close_up_action: "Close-Up Action",
-  wide_reveal: "Wide Reveal",
-  split_comparison: "Split Comparison",
-  text_card: "Text Card",
-  car_hero: "Hero Product",
-  photo_hero: "Photo Hero",
-  reels: "Reels",
-  meta_ad: "Meta Ads",
-  carousel: "Carousel",
-  feed: "Feed",
-  story_video: "Story Video",
-  story_graphic: "Story Graphic",
-};
+const VALID_WINDOWS = [7, 30, 90] as const;
 
-function formatPatternLabel(key: string): string {
-  return PATTERN_LABELS[key] ?? key.replace(/_/g, " ");
-}
-
-function formatConfidenceLabel(conf: string, lang: StudioUiLang): string {
-  if (conf === "winning_pattern") return "Winning Pattern";
-  if (conf === "early_observation") return pickStudioText(lang, "Observasi Awal", "Early Observation");
-  if (conf === "underperforming") return pickStudioText(lang, "Di Bawah Median", "Below Median");
-  return "Baseline";
+function parseWindowDays(raw: string | null): 7 | 30 | 90 {
+  const num = Number.parseInt(raw ?? "", 10);
+  if (num === 7 || num === 30 || num === 90) return num;
+  return 90;
 }
 
 export const InsightsView: React.FC<InsightsViewProps> = ({
@@ -57,256 +37,266 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
   onNotify,
 }) => {
   const t = (idText: string, enText: string) => pickStudioText(lang, idText, enText);
-  const [insights, setInsights] = useState<CreativeInsightsSummary | null>(null);
-  const [gaps, setGaps] = useState<CoverageGapSummary | null>(null);
-  const [playbook, setPlaybook] = useState<AgencyPlaybookSummary | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [syncing, setSyncing] = useState(false);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const windowDays = parseWindowDays(searchParams.get("days"));
 
-  const loadAll = useCallback(async () => {
-    if (!clientSlug) return;
-    setLoading(true);
-    try {
-      const [insRes, gapRes] = await Promise.all([
-        studioFetch(`/api/insights/${encodeURIComponent(clientSlug)}?days=90`),
-        studioFetch(`/api/clients/${encodeURIComponent(clientSlug)}/coverage-gaps`),
-      ]);
-      if (insRes.ok) setInsights((await insRes.json()) as CreativeInsightsSummary);
-      if (gapRes.ok) setGaps((await gapRes.json()) as CoverageGapSummary);
+  const setWindowDays = (nextDays: 7 | 30 | 90) => {
+    const next = new URLSearchParams(searchParams);
+    next.set("days", String(nextDays));
+    setSearchParams(next, { replace: true });
+  };
 
-      if (isSuperAdmin) {
-        const pbRes = await studioFetch("/api/agency/playbook?days=90");
-        if (pbRes.ok) setPlaybook((await pbRes.json()) as AgencyPlaybookSummary);
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, [clientSlug, isSuperAdmin]);
+  const insightsQuery = useInsightsQuery(clientSlug, windowDays, Boolean(clientSlug));
+  const gapsQuery = useCoverageGapsQuery(clientSlug, Boolean(clientSlug));
+  const playbookQuery = useAgencyPlaybookQuery(windowDays, Boolean(clientSlug) && isSuperAdmin);
+  const syncMutation = useSyncPerformanceMutation(clientSlug, windowDays);
 
-  useEffect(() => {
-    void loadAll();
-  }, [loadAll]);
+  const insights = insightsQuery.data ?? null;
+  const gaps = gapsQuery.data ?? null;
+  const playbook = playbookQuery.data ?? null;
 
-  const syncPerformance = async () => {
+  const hookChartItems: InsightsBarDatum[] = useMemo(
+    () =>
+      (insights?.byHookPattern ?? []).map((p) => ({
+        key: p.key,
+        label: formatPatternLabel(p.key),
+        avgRelativeScore: p.avgRelativeScore,
+        sampleSize: p.sampleSize,
+        winRatePct: p.winRatePct,
+        confidence: p.confidence,
+      })),
+    [insights?.byHookPattern],
+  );
+
+  const formatAndVisualItems: InsightsBarDatum[] = useMemo(() => {
+    const fmt = (insights?.byFormat ?? []).map((f) => ({
+      key: `fmt-${f.key}`,
+      label: `${formatPatternLabel(f.key)} (Format)`,
+      avgRelativeScore: f.avgRelativeScore,
+      sampleSize: f.sampleSize,
+      winRatePct: f.winRatePct,
+      confidence: f.confidence,
+    }));
+    const vis = (insights?.byVisualHook ?? []).map((v) => ({
+      key: `vis-${v.key}`,
+      label: `${formatPatternLabel(v.key)} (Visual)`,
+      avgRelativeScore: v.avgRelativeScore,
+      sampleSize: v.sampleSize,
+      winRatePct: v.winRatePct,
+      confidence: v.confidence,
+    }));
+    return [...fmt, ...vis].sort((a, b) => b.avgRelativeScore - a.avgRelativeScore);
+  }, [insights?.byFormat, insights?.byVisualHook]);
+
+  const hasLowSample = useMemo(() => {
+    if (!insights) return false;
+    return [...insights.byHookPattern, ...insights.byFormat, ...insights.byVisualHook].some(
+      (item) => item.sampleSize < insights.sampleGuardrailThreshold,
+    );
+  }, [insights]);
+
+  const handleSync = async () => {
     if (!clientSlug || !capabilities.canManageMediaLibrary) return;
-    setSyncing(true);
     try {
-      const r = await studioFetch(
-        `/api/clients/${encodeURIComponent(clientSlug)}/sync-performance?days=90`,
-        { method: "POST" },
+      await syncMutation.mutateAsync();
+      onNotify(
+        t(`Performa ${windowDays} hari berhasil disinkronkan.`, `${windowDays}-day performance synced successfully.`),
+        "success",
       );
-      if (!r.ok) {
-        onNotify(`Sync performa gagal (HTTP ${r.status})`);
-      } else {
-        onNotify("Performa 90 hari berhasil disinkronkan");
-        void loadAll();
-      }
-    } finally {
-      setSyncing(false);
+    } catch (err) {
+      onNotify(
+        err instanceof Error
+          ? `${t("Sync performa gagal", "Performance sync failed")}: ${err.message}`
+          : t("Sync performa gagal.", "Performance sync failed."),
+        "danger",
+      );
     }
   };
 
+  const isLoading = insightsQuery.isLoading || gapsQuery.isLoading;
+  const isError = insightsQuery.isError || gapsQuery.isError;
+
   return (
-    <section className="page-view">
-      <div className="page-toolbar">
-        <div className="toolbar-group">
-          <h1 className="page-title">Creative Insights & Shot-List</h1>
+    <section className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <h1 className="text-lg font-bold tracking-tight text-text">
+            {t("Creative Insights & Shot-List", "Creative Insights & Shot-List")}
+          </h1>
           {insights ? (
-            <span className="pill tabular">
-              {insights.windowDays} {t("Hari", "Days")} · {insights.totalEvaluatedItems}{" "}
-              {t("Konten", "Items")}
-            </span>
+            <Badge tone="neutral" className="tabular-nums">
+              {insights.windowDays} {t("Hari", "Days")} | {insights.totalEvaluatedItems} {t("Konten", "Items")}
+            </Badge>
           ) : null}
+          {hasLowSample ? <Badge tone="warn">{t("Observasi Awal", "Early Observation")}</Badge> : null}
         </div>
-        <div className="toolbar-group">
+        <div className="flex flex-wrap items-center gap-2">
+          <div
+            role="group"
+            aria-label={t("Rentang waktu insights", "Insights time window")}
+            className="inline-flex items-center rounded-md border border-border-strong bg-surface p-0.5"
+          >
+            {VALID_WINDOWS.map((d) => (
+              <button
+                key={d}
+                type="button"
+                aria-pressed={windowDays === d}
+                onClick={() => setWindowDays(d)}
+                className={cn(
+                  "h-7 rounded px-2.5 text-xs font-semibold tabular-nums transition-colors cursor-pointer",
+                  windowDays === d ? "bg-primary text-primary-fg" : "text-muted hover:text-text",
+                )}
+              >
+                {d}d
+              </button>
+            ))}
+          </div>
           {capabilities.canManageMediaLibrary ? (
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={syncPerformance}
-              disabled={syncing || !clientSlug}
-            >
-              <RefreshCw size={13} aria-hidden="true" />{" "}
-              {syncing
-                ? t("Menyinkronkan...", "Syncing...")
-                : t("Sync Performa 90 Hari", "Sync 90-Day Performance")}
-            </button>
+            <Button variant="primary" size="md" onClick={() => void handleSync()} disabled={syncMutation.isPending || !clientSlug}>
+              <RefreshCw size={13} aria-hidden="true" className={cn(syncMutation.isPending && "animate-spin")} />
+              <span>
+                {syncMutation.isPending
+                  ? t("Menyinkronkan...", "Syncing...")
+                  : t(`Sync Performa ${windowDays} Hari`, `Sync ${windowDays}-Day Performance`)}
+              </span>
+            </Button>
           ) : null}
         </div>
       </div>
 
-      {loading ? (
-        <div className="empty-state">
-          {t("Memuat data atribusi kreatif...", "Loading creative attribution data...")}
+      {isLoading ? (
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <Skeleton className="h-72 w-full" />
+          <Skeleton className="h-72 w-full" />
+          <Skeleton className="h-44 w-full lg:col-span-2" />
         </div>
+      ) : isError ? (
+        <ErrorState
+          message={t("Gagal memuat data insights atau coverage gaps.", "Failed to load insights or coverage gaps data.")}
+          onRetry={() => {
+            void insightsQuery.refetch();
+            void gapsQuery.refetch();
+            if (isSuperAdmin) void playbookQuery.refetch();
+          }}
+          retryLabel={t("Coba lagi", "Retry")}
+        />
       ) : (
-        <div className="insights-grid">
-          <div className="insight-card">
-            <div className="card-head">
-              <TrendingUp size={15} style={{ color: "var(--primary)" }} aria-hidden="true" />
-              <h2>{t("Pola Hook 90 Hari", "90-Day Hook Patterns")}</h2>
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <Card className="flex flex-col gap-3 p-4">
+            <div className="flex items-center gap-2 border-b border-border pb-2.5">
+              <TrendingUp size={15} className="text-primary" aria-hidden="true" />
+              <h2 className="text-sm font-bold text-text">{t(`Pola Hook ${windowDays} Hari`, `${windowDays}-Day Hook Patterns`)}</h2>
             </div>
-            {!insights || insights.byHookPattern.length === 0 ? (
-              <div className="muted-empty">
-                {t(
-                  "Belum ada metrik atribusi. Klik Sync Performa untuk menarik data dari Reporting.",
-                  "No attribution metrics yet. Click Sync Performance to pull data from Reporting.",
-                )}
-              </div>
+            {hookChartItems.length === 0 ? (
+              <EmptyState title={t("Belum ada metrik pola hook untuk rentang waktu ini.", "No hook pattern metrics for this time window yet.")} />
             ) : (
-              <div className="metric-list">
-                {insights.byHookPattern.map((p) => (
-                  <div key={p.key} className="metric-row">
-                    <div>
-                      <div style={{ fontWeight: 700 }}>{formatPatternLabel(p.key)}</div>
-                      <div className="tabular" style={{ fontSize: 11.5, color: "var(--muted)" }}>
-                        n={p.sampleSize} · Win rate {p.winRatePct}%
-                      </div>
-                    </div>
-                    <div className="toolbar-group">
-                      <span className="tabular" style={{ fontWeight: 700 }}>
-                        {p.avgRelativeScore}x
-                      </span>
-                      <span
-                        className={`pill ${
-                          p.confidence === "winning_pattern"
-                            ? "pill-pass"
-                            : p.confidence === "underperforming"
-                              ? "pill-fail"
-                              : "pill-hold"
-                        }`}
-                      >
-                        {formatConfidenceLabel(p.confidence, lang)}
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
+              <>
+                <InsightsBarChart
+                  items={hookChartItems}
+                  lang={lang}
+                  ariaLabel={t("Grafik skor relatif pola hook terhadap baseline 1.0x", "Bar chart of hook pattern relative scores against 1.0x baseline")}
+                />
+                <InsightsPatternList items={hookChartItems} lang={lang} />
+              </>
             )}
-          </div>
+          </Card>
 
-          <div className="insight-card">
-            <div className="card-head">
-              <BarChart3 size={15} style={{ color: "var(--primary)" }} aria-hidden="true" />
-              <h2>{t("Format & Visual Pembuka", "Formats & Opening Visuals")}</h2>
+          <Card className="flex flex-col gap-3 p-4">
+            <div className="flex items-center gap-2 border-b border-border pb-2.5">
+              <BarChart3 size={15} className="text-primary" aria-hidden="true" />
+              <h2 className="text-sm font-bold text-text">{t("Format & Visual Pembuka", "Formats & Opening Visuals")}</h2>
             </div>
-            {!insights || (insights.byFormat.length === 0 && insights.byVisualHook.length === 0) ? (
-              <div className="muted-empty">
-                {t("Belum ada data perbandingan format.", "No format comparison data yet.")}
-              </div>
+            {formatAndVisualItems.length === 0 ? (
+              <EmptyState title={t("Belum ada data perbandingan format atau visual.", "No format or visual comparison data yet.")} />
             ) : (
-              <div className="metric-list">
-                {insights.byFormat.map((f) => (
-                  <div key={`fmt-${f.key}`} className="metric-row">
-                    <span style={{ fontWeight: 600 }}>{formatPatternLabel(f.key)}</span>
-                    <span className="pill tabular">
-                      {f.avgRelativeScore}x (n={f.sampleSize})
-                    </span>
-                  </div>
-                ))}
-                {insights.byVisualHook.map((v) => (
-                  <div key={`vis-${v.key}`} className="metric-row">
-                    <span>Visual: {formatPatternLabel(v.key)}</span>
-                    <span className="pill tabular">
-                      {v.avgRelativeScore}x (n={v.sampleSize})
-                    </span>
-                  </div>
-                ))}
-              </div>
+              <>
+                <InsightsBarChart
+                  items={formatAndVisualItems}
+                  lang={lang}
+                  ariaLabel={t("Grafik perbandingan skor relatif format dan visual pembuka terhadap baseline 1.0x", "Bar chart comparing format and opening visual relative scores against 1.0x baseline")}
+                />
+                <InsightsPatternList items={formatAndVisualItems} lang={lang} />
+              </>
             )}
-          </div>
+          </Card>
 
-          <div className="insight-card span-2">
-            <div className="card-head">
-              <Camera size={15} style={{ color: "var(--primary)" }} aria-hidden="true" />
-              <h2>{t("Coverage Gap & Shot-List Bulanan", "Coverage Gaps & Monthly Shot-List")}</h2>
+          <Card className="flex flex-col gap-3 p-4 lg:col-span-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
+              <div className="flex items-center gap-2">
+                <Camera size={15} className="text-primary" aria-hidden="true" />
+                <h2 className="text-sm font-bold text-text">{t("Coverage Gaps & Shot-List Bulanan", "Coverage Gaps & Monthly Shot-List")}</h2>
+              </div>
               {gaps ? (
-                <span className="pill tabular" style={{ marginLeft: "auto" }}>
-                  {gaps.freshUnusedAssets} {t("Aset Fresh", "Fresh Assets")} / {gaps.indexedActiveAssets}{" "}
-                  {t("Aktif", "Active")}
-                </span>
+                <Badge tone="neutral" className="tabular-nums">
+                  {gaps.freshUnusedAssets} {t("Aset Fresh", "Fresh Assets")} / {gaps.indexedActiveAssets} {t("Aktif", "Active")}
+                </Badge>
               ) : null}
             </div>
-            {!gaps ? (
-              <div className="muted-empty">
-                {t("Belum ada data inventaris footage.", "No footage inventory data yet.")}
-              </div>
+            {!gaps || gaps.gaps.length === 0 ? (
+              <EmptyState title={t("Belum ada data inventaris footage.", "No footage inventory data yet.")} />
             ) : (
-              <div className="gap-grid">
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
                 {gaps.gaps.map((g) => (
-                  <div key={g.category} className="gap-item">
-                    <div className="toolbar-group" style={{ justifyContent: "space-between", width: "100%" }}>
-                      <span style={{ fontWeight: 700 }}>{g.label}</span>
-                      <span
-                        className={`pill ${
-                          g.severity === "ok"
-                            ? "pill-pass"
-                            : g.severity === "critical"
-                              ? "pill-fail"
-                              : "pill-hold"
-                        }`}
-                      >
+                  <div key={g.category} className="flex flex-col gap-1.5 rounded-md border border-border bg-surface-2 p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-text">{g.label}</span>
+                      <Badge tone={g.severity === "ok" ? "success" : g.severity === "critical" ? "danger" : "warn"} className="tabular-nums">
                         {g.freshAvailable}/{g.targetMonthly}
-                      </span>
+                      </Badge>
                     </div>
                     {g.deficit > 0 ? (
-                      <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 4 }}>
-                        <AlertTriangle
-                          size={12}
-                          color={g.severity === "critical" ? "var(--danger)" : "var(--warn)"}
-                          style={{ verticalAlign: "-2px", marginRight: 4 }}
-                          aria-hidden="true"
-                        />
-                        Kurang {g.deficit}: {g.shotListAction}
+                      <div className="flex items-start gap-1.5 text-[11px] text-muted">
+                        <AlertTriangle size={12} className={cn("mt-0.5 shrink-0", g.severity === "critical" ? "text-danger" : "text-warn")} aria-hidden="true" />
+                        <span>{t("Kurang", "Short by")} {g.deficit}: {g.shotListAction}</span>
                       </div>
                     ) : (
-                      <div style={{ fontSize: 12, color: "var(--success)", marginTop: 4 }}>
-                        Stok aset fresh memenuhi target bulanan.
+                      <div className="text-[11px] font-medium text-success">
+                        {t("Stok aset fresh memenuhi target bulanan.", "Fresh asset supply meets the monthly target.")}
                       </div>
                     )}
                   </div>
                 ))}
               </div>
             )}
-          </div>
+          </Card>
 
-          {isSuperAdmin && playbook ? (
-            <div className="insight-card span-2">
-              <div className="card-head">
-                <Lock size={15} style={{ color: "var(--primary)" }} aria-hidden="true" />
-                <h2>Agency Playbook (Anonim Internal)</h2>
-                <span className="pill tabular" style={{ marginLeft: "auto" }}>
-                  {playbook.totalSamples} Sampel · {playbook.contributingClients} Klien
-                </span>
+          {isSuperAdmin ? (
+            <Card className="flex flex-col gap-3 p-4 lg:col-span-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
+                <div className="flex items-center gap-2">
+                  <Lock size={15} className="text-primary" aria-hidden="true" />
+                  <h2 className="text-sm font-bold text-text">{t("Agency Playbook (Anonim Internal)", "Agency Playbook (Internal Anonymous)")}</h2>
+                </div>
+                {playbook ? (
+                  <Badge tone="neutral" className="tabular-nums">
+                    {playbook.totalSamples} {t("Sampel", "Samples")} | {playbook.contributingClients} {t("Klien", "Clients")}
+                  </Badge>
+                ) : null}
               </div>
-              {playbook.byHookPattern.length === 0 ? (
-                <div className="muted-empty">Belum ada pola lintas klien dalam 90 hari terakhir.</div>
+              {playbookQuery.isLoading ? (
+                <Skeleton className="h-24 w-full" />
+              ) : playbookQuery.isError ? (
+                <ErrorState message={t("Gagal memuat Agency Playbook.", "Failed to load Agency Playbook.")} onRetry={() => void playbookQuery.refetch()} retryLabel={t("Coba lagi", "Retry")} />
+              ) : !playbook || playbook.byHookPattern.length === 0 ? (
+                <EmptyState title={t(`Belum ada pola lintas klien dalam ${windowDays} hari terakhir.`, `No cross-client patterns in the last ${windowDays} days.`)} />
               ) : (
-                <div className="metric-list">
+                <div className="flex flex-col divide-y divide-border">
                   {playbook.byHookPattern.map((p) => (
-                    <div key={p.pattern} className="metric-row">
-                      <div>
-                        <span style={{ fontWeight: 700 }}>{formatPatternLabel(p.pattern)}</span>
-                        <span className="tabular" style={{ marginLeft: 8, fontSize: 11.5, color: "var(--muted)" }}>
-                          n={p.sampleSize} · {p.clientCount} klien · Win {p.winRatePct}%
+                    <div key={p.pattern} className="flex items-center justify-between gap-2 py-2 text-xs">
+                      <div className="min-w-0">
+                        <span className="font-semibold text-text">{formatPatternLabel(p.pattern)}</span>
+                        <span className="ml-2 text-[11px] text-muted tabular-nums">
+                          n={p.sampleSize} | {p.clientCount} {t("klien", "clients")} | Win {p.winRatePct}%
                         </span>
                       </div>
-                      <span
-                        className={`pill tabular ${
-                          p.confidence === "winning_pattern"
-                            ? "pill-pass"
-                            : p.confidence === "underperforming"
-                              ? "pill-fail"
-                              : "pill-hold"
-                        }`}
-                      >
-                        {p.avgRelativeScore}x
-                      </span>
+                      <Badge tone={confidenceTone(p.confidence)} className="tabular-nums">
+                        {p.avgRelativeScore.toFixed(2)}x
+                      </Badge>
                     </div>
                   ))}
                 </div>
               )}
-            </div>
+            </Card>
           ) : null}
         </div>
       )}

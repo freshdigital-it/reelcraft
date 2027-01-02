@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { PronunciationEntrySchema } from "../../types.js";
 import { canAccessTenant, hasCapability, type AuthContext } from "../auth.js";
+import { runAtomicBatch } from "./gate-artifact-helpers.js";
 import type { CloudEnv } from "../env.js";
 
 function json(payload: unknown, status = 200): Response {
@@ -99,9 +100,9 @@ export async function handleLexiconRoutes(
       const entries = "entries" in parsed.data ? parsed.data.entries : [parsed.data];
       const now = new Date().toISOString();
 
-      for (const entry of entries) {
+      const upsertStmts = entries.map((entry) => {
         const id = makeEntryId(slug, entry.term, entry.languageCode);
-        await env.REELCRAFT_DB.prepare(
+        return env.REELCRAFT_DB.prepare(
           `INSERT INTO workspace_lexicon_entries (
              id, workspace_slug, term, spoken, language_code, note, created_at, updated_at
            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -109,9 +110,10 @@ export async function handleLexiconRoutes(
              spoken = excluded.spoken,
              note = excluded.note,
              updated_at = excluded.updated_at`,
-        )
-          .bind(id, slug, entry.term, entry.spoken, entry.languageCode, entry.note ?? null, now, now)
-          .run();
+        ).bind(id, slug, entry.term, entry.spoken, entry.languageCode, entry.note ?? null, now, now);
+      });
+      if (upsertStmts.length > 0) {
+        await runAtomicBatch(env.REELCRAFT_DB, upsertStmts);
       }
 
       return json({ ok: true, clientSlug: slug, upsertedCount: entries.length });

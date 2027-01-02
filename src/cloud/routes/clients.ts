@@ -174,18 +174,24 @@ export async function handleClientRoutes(
       const res = await env.REELCRAFT_DB.prepare(`SELECT * FROM brand_kits ORDER BY slug ASC`).all<BrandRow>();
       rows = res.results ?? [];
     } else if (allowedSlugs.length > 0) {
-      const placeholders = allowedSlugs.map(() => "?").join(", ");
       const res = await env.REELCRAFT_DB.prepare(
-        `SELECT * FROM brand_kits WHERE slug IN (${placeholders}) ORDER BY slug ASC`,
+        `SELECT * FROM brand_kits WHERE slug IN (SELECT value FROM json_each(?)) ORDER BY slug ASC`,
       )
-        .bind(...allowedSlugs)
+        .bind(JSON.stringify(allowedSlugs))
         .all<BrandRow>();
       rows = res.results ?? [];
     }
-    const brands = rows.map((r) => {
-      const parsed = JSON.parse(r.brand_json);
+    const brands = rows.flatMap((r) => {
+      const parsed = safeJsonParse<Record<string, unknown> | null>(r.brand_json, null);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        logEvent("brand_kits.corrupt_json", { slug: r.slug });
+        return [];
+      }
       const rules = safeJsonParse<unknown[]>(r.audit_rules_json, []);
-      return rules.length > 0 && !parsed.auditRules ? { ...parsed, auditRules: rules } : parsed;
+      if (rules.length > 0 && (!Array.isArray(parsed.auditRules) || parsed.auditRules.length === 0)) {
+        return [{ ...parsed, auditRules: rules }];
+      }
+      return [parsed];
     });
     return jsonResponse({ brands });
   }
@@ -196,23 +202,90 @@ export async function handleClientRoutes(
     if (!canAccessTenant(auth, slug) || !hasCapability(auth, "canManageMediaLibrary", slug)) {
       return forbiddenResponse("Missing tenant access or canManageMediaLibrary capability");
     }
-    const body = (await request.json()) as Record<string, unknown>;
-    const brand = BrandKitSchema.parse({ ...body, slug });
+    let rawBody: unknown;
+    try {
+      rawBody = await request.json();
+    } catch {
+      return jsonResponse({ error: "Invalid JSON body" }, 400);
+    }
+    if (!rawBody || typeof rawBody !== "object" || Array.isArray(rawBody)) {
+      return jsonResponse({ error: "Request body must be a JSON object" }, 400);
+    }
+    const bodyObj = rawBody as Record<string, unknown>;
+    const parsed = BrandKitSchema.safeParse({ ...bodyObj, slug });
+    if (!parsed.success) {
+      return jsonResponse(
+        { error: "Invalid brand kit payload", details: parsed.error.flatten() },
+        400,
+      );
+    }
+    const brand = parsed.data;
+    if (brand.logoSrc.startsWith("r2:")) {
+      const expectedPrefix = `r2:brands/${slug}/`;
+      if (brand.logoSrc.startsWith("r2:brands/") && !brand.logoSrc.startsWith(expectedPrefix)) {
+        return forbiddenResponse("logoSrc r2:brands/ reference must match workspace slug");
+      }
+      if (!brand.logoSrc.startsWith(expectedPrefix) && !brand.logoSrc.startsWith("r2:assets/")) {
+        return jsonResponse({ error: "Invalid logoSrc r2: prefix" }, 400);
+      }
+    } else if (brand.logoSrc.startsWith("/media/brands/")) {
+      const expectedMediaPrefix = `/media/brands/${slug}/`;
+      if (!brand.logoSrc.startsWith(expectedMediaPrefix)) {
+        return forbiddenResponse("logoSrc /media/brands/ path must match workspace slug");
+      }
+    } else if (/^https:\/\//i.test(brand.logoSrc)) {
+      const check = validateSafeOutboundHttpsUrl(brand.logoSrc);
+      if (!check.valid) {
+        return jsonResponse({ error: `Invalid logoSrc URL: ${check.reason}` }, 400);
+      }
+    }
+
+    const existing = await env.REELCRAFT_DB.prepare(
+      `SELECT audit_rules_json, brand_json FROM brand_kits WHERE slug = ?`,
+    )
+      .bind(slug)
+      .first<{ audit_rules_json: string | null; brand_json: string | null }>();
+
+    const hasAuditRulesField = Object.prototype.hasOwnProperty.call(bodyObj, "auditRules");
+    const preservedRules = existing
+      ? safeJsonParse<NonNullable<typeof brand.auditRules>>(existing.audit_rules_json ?? "[]", [])
+      : [];
+    const existingBrand = existing
+      ? safeJsonParse<Record<string, unknown> | null>(existing.brand_json ?? "null", null)
+      : null;
+    const effectiveAuditRules = hasAuditRulesField
+      ? (brand.auditRules ?? [])
+      : preservedRules.length > 0
+        ? preservedRules
+        : Array.isArray(existingBrand?.auditRules)
+          ? (existingBrand.auditRules as NonNullable<typeof brand.auditRules>)
+          : [];
+
+    const persistedBrand =
+      effectiveAuditRules.length > 0 && !hasAuditRulesField
+        ? { ...brand, auditRules: effectiveAuditRules }
+        : brand;
     const now = new Date().toISOString();
     await env.REELCRAFT_DB.prepare(
-      `INSERT OR REPLACE INTO brand_kits (slug, name, google_drive_folder_id, brand_json, audit_rules_json, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO brand_kits (slug, name, google_drive_folder_id, brand_json, audit_rules_json, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(slug) DO UPDATE SET
+         name = excluded.name,
+         google_drive_folder_id = excluded.google_drive_folder_id,
+         brand_json = excluded.brand_json,
+         audit_rules_json = excluded.audit_rules_json,
+         updated_at = excluded.updated_at`,
     )
       .bind(
-        brand.slug,
-        brand.name,
-        brand.googleDriveFolderId ?? null,
-        JSON.stringify(brand),
-        JSON.stringify(brand.auditRules ?? []),
+        persistedBrand.slug,
+        persistedBrand.name,
+        persistedBrand.googleDriveFolderId ?? null,
+        JSON.stringify(persistedBrand),
+        JSON.stringify(effectiveAuditRules),
         now,
       )
       .run();
-    return jsonResponse({ ok: true, brand });
+    return jsonResponse({ ok: true, brand: persistedBrand });
   }
 
   const clientLogoMatch = pathname.match(/^\/api\/clients\/([a-z0-9-]+)\/logo$/);

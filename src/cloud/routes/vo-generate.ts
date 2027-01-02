@@ -1,11 +1,15 @@
 import { z } from "zod";
+import {
+  extractAudioDurationFromAlignment,
+  parseElevenLabsUsageHeaders,
+  reportElevenLabsUsageSafe,
+} from "../../ledger-hook.js";
 import { VideoSpecSchema, type VideoSpec } from "../../types.js";
 import { normalizeScenes } from "../../validator-core.js";
 import { buildDualLayerVoScript } from "../../vo-normalizer.js";
 import { canAccessTenant, hasCapability, type AuthContext } from "../auth.js";
 import type { CloudEnv } from "../env.js";
 import {
-  buildResetGateStatement,
   normalizeLangPrefix,
   readGateRecord,
   resolveBrandKit,
@@ -95,8 +99,22 @@ export async function handleVoGenerateRoute(
   if (!hasCapability(auth, "canUseReelcraftStudio", job.client_slug)) {
     return jsonResponse({ error: "Forbidden", reason: "canUseReelcraftStudio capability required" }, 403);
   }
-  if (job.render_status === "rendering") {
-    return jsonResponse({ error: "Cannot regenerate VO while job is actively rendering", code: "JOB_RENDERING" }, 409);
+  if (job.render_status === "rendering" || job.render_status === "queued") {
+    return jsonResponse(
+      { error: "Cannot regenerate VO while job is queued or actively rendering", code: "JOB_RENDERING" },
+      409,
+    );
+  }
+  const activeRun = await env.REELCRAFT_DB.prepare(
+    `SELECT run_id FROM render_runs WHERE job_id = ? AND status IN ('queued', 'running', 'claimed') LIMIT 1`,
+  )
+    .bind(jobId)
+    .first<{ run_id: string }>();
+  if (activeRun) {
+    return jsonResponse(
+      { error: "Cannot regenerate VO while a render run is active", code: "JOB_RENDER_ACTIVE" },
+      409,
+    );
   }
 
   let rawBody: unknown = {};
@@ -280,6 +298,30 @@ export async function handleVoGenerateRoute(
       });
       storedAlignmentKey = alignR2Key;
     }
+
+    const { requestId, characterCost } = parseElevenLabsUsageHeaders(upstream.headers, dual.ttsText.length);
+    await reportElevenLabsUsageSafe(
+      {
+        requestId,
+        fallbackRequestId: `vo_${jobId}_${voHash}`,
+        modelId,
+        voiceId,
+        characterCount: dual.ttsText.length,
+        characterCost,
+        billableUnits: characterCost,
+        audioDurationSec: extractAudioDurationFromAlignment(alignmentPayload),
+        unitType: "credits",
+        jobId,
+        artifactRef: audioR2Key,
+        client: job.client_slug,
+        workType: "client",
+      },
+      {
+        ledgerUrl: env.AI_USAGE_LEDGER_URL,
+        ingestToken: env.AI_USAGE_LEDGER_INGEST_TOKEN,
+        allowLoopback: env.ALLOW_DEV_NO_AUTH === "true",
+      },
+    );
   }
 
   const now = new Date().toISOString();
@@ -308,11 +350,23 @@ export async function handleVoGenerateRoute(
     cached && existingGate?.status === "approved" && existingGate.artifact_hash === voHash;
 
   const updateJobStmt = env.REELCRAFT_DB.prepare(
-    `UPDATE jobs SET spec_json = ?, vo_r2_key = ?, vo_alignment_r2_key = COALESCE(?, vo_alignment_r2_key), vo_text_hash = ?, updated_at = ? WHERE job_id = ?`,
-  ).bind(JSON.stringify(updatedSpec), audioR2Key, storedAlignmentKey, voHash, now, jobId);
+    `UPDATE jobs
+     SET spec_json = ?, vo_r2_key = ?, vo_alignment_r2_key = COALESCE(?, vo_alignment_r2_key), vo_text_hash = ?, updated_at = ?
+     WHERE job_id = ?
+       AND render_status NOT IN ('rendering', 'queued')
+       AND NOT EXISTS (
+         SELECT 1 FROM render_runs WHERE job_id = ? AND status IN ('queued', 'running', 'claimed')
+       )`,
+  ).bind(JSON.stringify(updatedSpec), audioR2Key, storedAlignmentKey, voHash, now, jobId, jobId);
 
   if (preserveApproved && existingGate) {
-    await updateJobStmt.run();
+    const updRes = await updateJobStmt.run();
+    if ((updRes.meta?.changes ?? 0) === 0) {
+      return jsonResponse(
+        { error: "Cannot regenerate VO while job is queued or actively rendering", code: "JOB_RENDER_ACTIVE" },
+        409,
+      );
+    }
     return jsonResponse({
       ok: true,
       jobId,
@@ -326,10 +380,36 @@ export async function handleVoGenerateRoute(
     });
   }
 
-  await runAtomicBatch(env.REELCRAFT_DB, [
-    updateJobStmt,
-    buildResetGateStatement(env.REELCRAFT_DB, jobId, "vo", audioR2Key, voHash, now),
-  ]);
+  const guardedResetStmt = env.REELCRAFT_DB.prepare(
+    `INSERT INTO job_gates (
+       job_id, gate_key, status, artifact_r2_key, artifact_hash,
+       reviewer_user_id, reviewer_email, note, decided_at, updated_at
+     )
+     SELECT ?, 'vo', 'in_review', ?, ?, NULL, NULL, NULL, NULL, ?
+     WHERE EXISTS (
+       SELECT 1 FROM jobs WHERE job_id = ? AND render_status NOT IN ('rendering', 'queued')
+     )
+     AND NOT EXISTS (
+       SELECT 1 FROM render_runs WHERE job_id = ? AND status IN ('queued', 'running', 'claimed')
+     )
+     ON CONFLICT(job_id, gate_key) DO UPDATE SET
+       status = 'in_review',
+       artifact_r2_key = excluded.artifact_r2_key,
+       artifact_hash = excluded.artifact_hash,
+       reviewer_user_id = NULL,
+       reviewer_email = NULL,
+       note = NULL,
+       decided_at = NULL,
+       updated_at = excluded.updated_at`,
+  ).bind(jobId, audioR2Key, voHash, now, jobId, jobId);
+
+  const batchRes = await runAtomicBatch(env.REELCRAFT_DB, [updateJobStmt, guardedResetStmt]);
+  if ((batchRes[0]?.meta?.changes ?? 0) === 0) {
+    return jsonResponse(
+      { error: "Cannot regenerate VO while job is queued or actively rendering", code: "JOB_RENDER_ACTIVE" },
+      409,
+    );
+  }
   const updatedGate = await readGateRecord(env.REELCRAFT_DB, jobId, "vo");
 
   return jsonResponse({

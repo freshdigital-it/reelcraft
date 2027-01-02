@@ -41,9 +41,20 @@ export async function handleContactSheetGenerateRoute(
   if (!hasCapability(auth, "canUseReelcraftStudio", job.client_slug)) {
     return jsonResponse({ error: "Forbidden", reason: "canUseReelcraftStudio capability required" }, 403);
   }
-  if (job.render_status === "rendering") {
+  if (job.render_status === "rendering" || job.render_status === "queued") {
     return jsonResponse(
-      { error: "Cannot regenerate contact sheet while job is actively rendering", code: "JOB_RENDERING" },
+      { error: "Cannot regenerate contact sheet while job is queued or actively rendering", code: "JOB_RENDERING" },
+      409,
+    );
+  }
+  const activeRun = await env.REELCRAFT_DB.prepare(
+    `SELECT run_id FROM render_runs WHERE job_id = ? AND status IN ('queued', 'running', 'claimed') LIMIT 1`,
+  )
+    .bind(jobId)
+    .first<{ run_id: string }>();
+  if (activeRun) {
+    return jsonResponse(
+      { error: "Cannot regenerate contact sheet while a render run is active", code: "JOB_RENDER_ACTIVE" },
       409,
     );
   }
@@ -117,21 +128,35 @@ export async function handleContactSheetGenerateRoute(
       : undefined;
   };
 
-  // P0-1: Register render_runs row BEFORE container dispatch so PUT /api/runners/:runId/upload succeeds.
+  // P0-1 & P2-7: Atomically register render_runs ONLY if job is idle and no active run exists.
   // Never store callback tokens or secrets inside render_runs.payload_json!
   const runId = `cs_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
   const startedAt = new Date().toISOString();
-  await env.REELCRAFT_DB.prepare(
+  const insertRes = await env.REELCRAFT_DB.prepare(
     `INSERT INTO render_runs (run_id, job_id, kind, target_provider, status, payload_json, created_at)
-     VALUES (?, ?, 'blender', 'cloudflare', 'running', ?, ?)`,
+     SELECT ?, ?, 'blender', 'cloudflare', 'running', ?, ?
+     WHERE EXISTS (
+       SELECT 1 FROM jobs WHERE job_id = ? AND render_status NOT IN ('rendering', 'queued')
+     )
+     AND NOT EXISTS (
+       SELECT 1 FROM render_runs WHERE job_id = ? AND status IN ('queued', 'running', 'claimed')
+     )`,
   )
     .bind(
       runId,
       jobId,
       JSON.stringify({ mode: "contact_sheet", sceneId: targetScene.id, cellWidth }),
       startedAt,
+      jobId,
+      jobId,
     )
     .run();
+  if ((insertRes.meta?.changes ?? 0) === 0) {
+    return jsonResponse(
+      { error: "Cannot regenerate contact sheet while job is queued or actively rendering", code: "JOB_RENDER_ACTIVE" },
+      409,
+    );
+  }
 
   const finalizeRun = async (status: "done" | "error", errorMsg: string | null) => {
     try {
@@ -168,6 +193,7 @@ export async function handleContactSheetGenerateRoute(
       blenderJson: JSON.stringify(blenderSpec),
       cellWidth,
       sceneAssetUrl: toCallbackAssetUrl(blenderSpec.sceneSrc),
+      modelAssetUrl: toCallbackAssetUrl(blenderSpec.modelSrc),
       scriptAssetUrl: toCallbackAssetUrl(blenderSpec.scriptSrc),
       callbackBaseUrl: origin,
       callbackToken,

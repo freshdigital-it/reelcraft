@@ -14,8 +14,12 @@ import { AuthScreen } from "./components/AuthScreen";
 import { ProjectsPage } from "./features/projects/ProjectsPage";
 import { ProjectEditorPage } from "./features/editor/ProjectEditorPage";
 import { LibraryPage } from "./features/library/LibraryPage";
-import { InsightsPage } from "./features/insights/InsightsPage";
 import { SettingsPage } from "./features/settings/SettingsPage";
+import { Skeleton } from "./design-system/primitives";
+
+const LazyInsightsPage = React.lazy(() =>
+  import("./features/insights/InsightsPage").then((m) => ({ default: m.InsightsPage })),
+);
 import {
   applyStudioThemeAndLang,
   pickStudioText,
@@ -237,7 +241,17 @@ const LibraryRoute: React.FC = () => {
 
 const InsightsRoute: React.FC = () => {
   const { lang, capabilities, isSuperAdmin } = useOutletContext<StudioOutletContext>();
-  return <InsightsPage lang={lang} capabilities={capabilities} isSuperAdmin={isSuperAdmin} />;
+  return (
+    <React.Suspense
+      fallback={
+        <div className="mx-auto w-full max-w-[1320px] px-4 py-4 md:px-6 md:py-5">
+          <Skeleton className="h-72 w-full" />
+        </div>
+      }
+    >
+      <LazyInsightsPage lang={lang} capabilities={capabilities} isSuperAdmin={isSuperAdmin} />
+    </React.Suspense>
+  );
 };
 
 const SettingsRoute: React.FC = () => {
@@ -279,7 +293,7 @@ const PrivacyPage: React.FC = () => (
       },
       {
         heading: "Contact",
-        body: "For data deletion or privacy requests, contact your workspace administrator or PT Fresh Digital Sejahtera.",
+        body: "For data deletion or privacy requests, contact your workspace administrator.",
       },
     ]}
   />

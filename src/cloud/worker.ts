@@ -22,8 +22,10 @@ function withStudioAssetCaching(pathname: string, response: Response): Response 
 }
 
 export default {
+  // fd-be-allow: no-raw-http-without-timeout (Cloudflare Worker entrypoint handler signature, not an outbound fetch)
   async fetch(request: Request, env: CloudEnv, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
+    const noindex = env.STAGING_NOINDEX === "true";
     if (
       url.pathname.startsWith("/api/") ||
       url.pathname.startsWith("/jobs/") ||
@@ -46,7 +48,7 @@ export default {
             status: 500,
             headers: { "Content-Type": "application/json; charset=utf-8" },
           }),
-          { isPrivate: true },
+          { isPrivate: true, noindex },
         );
       }
     }
@@ -63,7 +65,7 @@ export default {
       !hasAuthEvidence &&
       (url.pathname === "/" || url.pathname === "/index.html")
     ) {
-      return Response.redirect(redirectTarget, 302);
+      return applySecurityHeaders(Response.redirect(redirectTarget, 302), { isPrivate: true, noindex });
     }
 
     if (env.ASSETS) {
@@ -83,12 +85,15 @@ export default {
         headers.delete("Content-Length");
         return applySecurityHeaders(
           new Response(rewritten, { status: resp.status, statusText: resp.statusText, headers }),
-          { isHtml: true },
+          { isHtml: true, noindex },
         );
       }
-      return applySecurityHeaders(resp, { isHtml: contentType.includes("text/html") });
+      return applySecurityHeaders(resp, { isHtml: contentType.includes("text/html"), noindex });
     }
-    return applySecurityHeaders(new Response("ReelCraft Cloud Worker", { status: 200 }), { isHtml: false });
+    return applySecurityHeaders(new Response("ReelCraft Cloud Worker", { status: 200 }), {
+      isHtml: false,
+      noindex,
+    });
   },
 
   async scheduled(_controller: ScheduledController, env: CloudEnv, _ctx: ExecutionContext): Promise<void> {

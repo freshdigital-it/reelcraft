@@ -7,7 +7,7 @@ const HTML_CSP =
 
 export function applySecurityHeaders(
   response: Response,
-  options: { isPrivate?: boolean; isHtml?: boolean } = {},
+  options: { isPrivate?: boolean; isHtml?: boolean; noindex?: boolean } = {},
 ): Response {
   const headers = new Headers(response.headers);
   if (!headers.has("Content-Security-Policy")) {
@@ -24,6 +24,12 @@ export function applySecurityHeaders(
   }
   if (!headers.has("X-Content-Type-Options")) {
     headers.set("X-Content-Type-Options", "nosniff");
+  }
+  if (!headers.has("Permissions-Policy")) {
+    headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  }
+  if (options.noindex) {
+    headers.set("X-Robots-Tag", "noindex, nofollow");
   }
   if (options.isPrivate) {
     headers.set("Cache-Control", "no-store");

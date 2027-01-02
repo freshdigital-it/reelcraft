@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { REPO_ROOT } from "../pipeline.js";
 import { BrandKitSchema, RenderTargetSchema, VideoSpecSchema } from "../types.js";
+import { loadBrandKit } from "../validator.js";
 import { ReelCraftCloudClient } from "./cloud-client.js";
 
 function getFlag(name: string): string | undefined {
@@ -28,6 +29,7 @@ async function main(): Promise<void> {
         "Commands:",
         "  health",
         "  clients",
+        "  sync-brand --client <slug> [--file <path/to/brand-kit.json>]",
         "  migrate-brands [--drive-folder <slug=folderId>]",
         "  list-assets --client <slug> [--folder <folderId>]",
         "  inspect-asset --client <slug> --file-id <id> [--out <sheet.png>] [--force]",
@@ -59,6 +61,24 @@ async function main(): Promise<void> {
 
   if (cmd === "clients") {
     console.log(JSON.stringify(await client.listClients(), null, 2));
+    return;
+  }
+
+  if (cmd === "sync-brand") {
+    const fileFlag = getFlag("--file");
+    const slugFlag = getFlag("--client");
+    if (!fileFlag && !slugFlag) {
+      throw new Error("Pass --client <slug> or --file <path/to/brand-kit.json>");
+    }
+    const brand = fileFlag
+      ? BrandKitSchema.parse(JSON.parse(readFileSync(resolve(process.cwd(), fileFlag), "utf8")))
+      : loadBrandKit(slugFlag!, REPO_ROOT);
+    if (!brand.logoSrc.startsWith("http") && !brand.logoSrc.startsWith("r2:") && existsSync(brand.logoSrc)) {
+      const up = await client.uploadBrandLogo(brand.slug, brand.logoSrc);
+      brand.logoSrc = up.r2Ref;
+    }
+    const res = await client.upsertBrand(brand);
+    console.log(JSON.stringify({ ok: true, brand: res.brand }, null, 2));
     return;
   }
 

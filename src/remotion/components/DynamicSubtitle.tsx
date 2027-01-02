@@ -7,10 +7,14 @@ export const DynamicSubtitle: React.FC<{
   accentColor: string;
   fontFamily: string;
   outroStartSec: number;
-}> = ({ chunks, accentColor, fontFamily, outroStartSec }) => {
+  yOffset?: number;
+}> = ({ chunks, accentColor, fontFamily, outroStartSec, yOffset = 0 }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const currentSec = frame / fps;
+
+  // Never bleed subtitle into Outro card
+  if (currentSec >= outroStartSec - 0.04) return null;
 
   const activeChunk = chunks.find(
     (c) => currentSec >= c.startSec && currentSec <= c.endSec,
@@ -21,10 +25,8 @@ export const DynamicSubtitle: React.FC<{
   const pop = spring({
     frame: Math.max(0, frame - chunkStartFrame),
     fps,
-    config: { damping: 16, stiffness: 220, mass: 0.6 },
+    config: { damping: 18, stiffness: 230, mass: 0.55 },
   });
-
-  const bottomPx = currentSec >= outroStartSec - 0.1 ? 585 : 340;
 
   return (
     <div
@@ -32,28 +34,30 @@ export const DynamicSubtitle: React.FC<{
         position: "absolute",
         left: 56,
         right: 56,
-        bottom: bottomPx,
+        bottom: Math.max(80, 332 + yOffset),
         display: "flex",
         justifyContent: "center",
         pointerEvents: "none",
-        transform: `scale(${0.92 + 0.08 * pop})`,
-        opacity: Math.min(1, pop * 1.4),
+        transform: `translateY(${(1 - pop) * 10}px)`,
+        opacity: Math.min(1, 0.35 + pop * 0.85),
       }}
     >
       <div
         style={{
-          backgroundColor: "rgba(17, 17, 19, 0.78)",
-          backdropFilter: "blur(8px)",
-          borderRadius: 18,
+          maxWidth: 900,
+          backgroundColor: "rgba(14, 15, 18, 0.86)",
+          borderRadius: 14,
           padding: "16px 26px",
           display: "flex",
           flexWrap: "wrap",
           justifyContent: "center",
-          gap: "8px 12px",
-          boxShadow: "0 10px 28px rgba(0,0,0,0.45)",
+          alignItems: "center",
+          gap: "8px 10px",
+          boxShadow: "0 12px 30px rgba(0, 0, 0, 0.42)",
         }}
       >
         {activeChunk.words.map((w, idx) => {
+          const isCurrent = currentSec >= w.startSec && currentSec <= w.endSec + 0.12;
           const isSpoken = currentSec >= w.startSec;
           return (
             <span
@@ -62,10 +66,12 @@ export const DynamicSubtitle: React.FC<{
                 fontFamily,
                 fontSize: 44,
                 fontWeight: 800,
-                lineHeight: 1.2,
+                lineHeight: 1.24,
                 letterSpacing: "-0.02em",
-                color: isSpoken ? "#FFFFFF" : "rgba(255,255,255,0.62)",
-                textShadow: isSpoken ? `0 2px 14px ${accentColor}55` : "none",
+                color: isSpoken ? "#FFFFFF" : "rgba(255, 255, 255, 0.82)",
+                backgroundColor: isCurrent ? `${accentColor}38` : "transparent",
+                borderRadius: 8,
+                padding: "2px 6px",
               }}
             >
               {w.word}

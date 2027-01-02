@@ -8,8 +8,10 @@
  * Fail-closed: exits with code 2 when Playwright or a local browser binary is absent.
  * Set PLAYWRIGHT_SEARCH_ROOTS (comma/colon-separated) or NODE_PATH if Playwright is external.
  */
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
+import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -103,25 +105,101 @@ function sendJson(res, payload, status = 200) {
   res.end(JSON.stringify(payload));
 }
 
+function buildMockDemoMp4() {
+  const tmpMp4 = path.join(os.tmpdir(), `rc-verify-demo-${process.pid}.mp4`);
+  try {
+    execFileSync(
+      "ffmpeg",
+      [
+        "-y",
+        "-loglevel",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=#0f766e:s=360x640:d=2.0:r=12",
+        "-c:v",
+        "libx264",
+        "-pix_fmt",
+        "yuv420p",
+        "-movflags",
+        "+faststart",
+        tmpMp4,
+      ],
+      { stdio: "ignore", timeout: 10_000 },
+    );
+    return fs.readFileSync(tmpMp4);
+  } catch {
+    return null;
+  } finally {
+    try {
+      fs.unlinkSync(tmpMp4);
+    } catch {
+      // ignore missing temp file
+    }
+  }
+}
+
+function serveBufferWithRange(req, res, buf, contentType) {
+  const range = req.headers.range;
+  if (range) {
+    const match = range.match(/^bytes=(\d+)-(\d*)$/);
+    if (match) {
+      const start = Number.parseInt(match[1], 10);
+      const end = match[2] ? Math.min(Number.parseInt(match[2], 10), buf.length - 1) : buf.length - 1;
+      if (start <= end && start < buf.length) {
+        const slice = buf.subarray(start, end + 1);
+        res.writeHead(206, {
+          "Content-Type": contentType,
+          "Content-Length": String(slice.length),
+          "Content-Range": `bytes ${start}-${end}/${buf.length}`,
+          "Accept-Ranges": "bytes",
+        });
+        res.end(slice);
+        return;
+      }
+    }
+  }
+  res.writeHead(200, {
+    "Content-Type": contentType,
+    "Content-Length": String(buf.length),
+    "Accept-Ranges": "bytes",
+  });
+  res.end(buf);
+}
+
 function startLoopbackServer() {
   if (!fs.existsSync(path.join(DIST_DIR, "index.html"))) {
     console.error(`FAIL [dist-missing]: ${DIST_DIR}/index.html not found. Run 'npm run studio:build' first.`);
     process.exit(1);
   }
-  const fx = buildMockFixtures();
+  const mockMp4 = buildMockDemoMp4();
+  const fx = buildMockFixtures({ hasDemoMp4: Boolean(mockMp4) });
   const mockPng = buildMockContactSheetPng();
   const baseHtml = fs.readFileSync(path.join(DIST_DIR, "index.html"), "utf8");
 
   const server = http.createServer((req, res) => {
     const reqUrl = new URL(req.url || "/", "http://127.0.0.1");
     let pathname = reqUrl.pathname;
+    try {
+      pathname = decodeURIComponent(reqUrl.pathname);
+    } catch {
+      pathname = reqUrl.pathname;
+    }
 
     if (pathname.startsWith("/api/studio/")) {
       pathname = `/api/${pathname.slice("/api/studio/".length)}`;
     }
-    if (pathname === "/media/jobs/job-demo-01/contact-sheet.png") {
+    if (
+      pathname === "/media/jobs/job-demo-01/contact-sheet.png" ||
+      pathname === "/media/assets3d/demo-studio/a3d_demo_bottle_01-thumb.png"
+    ) {
       res.writeHead(200, { "Content-Type": "image/png" });
       res.end(mockPng);
+      return;
+    }
+    if (pathname === "/media/jobs/job-demo-02/job-demo-02.mp4" && mockMp4) {
+      serveBufferWithRange(req, res, mockMp4, "video/mp4");
       return;
     }
     if (pathname === "/media/brands/demo-studio/logo.svg") {
@@ -130,7 +208,7 @@ function startLoopbackServer() {
       return;
     }
     if (pathname.startsWith("/api/")) {
-      return sendJson(res, resolveMockApiResponse(pathname, fx));
+      return sendJson(res, resolveMockApiResponse(pathname, fx, reqUrl.searchParams));
     }
 
     const staticCandidate = pathname.startsWith("/studio/assets/")
@@ -278,8 +356,10 @@ async function run() {
     { name: "desktop-editor-timeline", path: "/w/demo-studio/projects/job-demo-01?stage=timeline&theme=dark", width: 1280, height: 800, theme: "dark" },
     { name: "desktop-editor-qc", path: "/w/demo-studio/projects/job-demo-02?stage=qc&theme=dark", width: 1280, height: 800, theme: "dark" },
     { name: "desktop-library", path: "/w/demo-studio/library?theme=dark", width: 1280, height: 800, theme: "dark" },
-    { name: "desktop-insights", path: "/w/demo-studio/insights?theme=dark", width: 1280, height: 800, theme: "dark" },
+    { name: "desktop-library-3d", path: "/w/demo-studio/library?tab=assets3d&theme=dark", width: 1280, height: 800, theme: "dark" },
+    { name: "desktop-insights", path: "/w/demo-studio/insights?days=90&theme=dark", width: 1280, height: 800, theme: "dark" },
     { name: "desktop-settings", path: "/w/demo-studio/settings?theme=dark", width: 1280, height: 800, theme: "dark" },
+    { name: "desktop-settings-brand", path: "/w/demo-studio/settings?tab=brand&theme=dark", width: 1280, height: 800, theme: "dark" },
     { name: "desktop-embed-studio", path: "/studio/w/demo-studio/projects?theme=dark", width: 1280, height: 800, theme: "dark" },
     { name: "mobile-projects", path: "/w/demo-studio/projects?theme=dark", width: 390, height: 844, theme: "dark", mobile: true },
     { name: "mobile-editor", path: "/w/demo-studio/projects/job-demo-01?stage=vo&theme=dark", width: 390, height: 844, theme: "dark", mobile: true },
@@ -304,6 +384,61 @@ async function run() {
 
       await page.goto(`${url}${cap.path}`, { waitUntil: "networkidle", timeout: 20000 });
       await page.evaluate((t) => document.documentElement.setAttribute("data-theme", t), cap.theme);
+      if (cap.name === "desktop-editor-qc") {
+        await page.waitForSelector("video", { timeout: 5000 });
+        await page.evaluate(async () => {
+          const video = document.querySelector("video");
+          if (!video) throw new Error("Missing <video> on desktop-editor-qc");
+          video.preload = "auto";
+          if (video.error) {
+            throw new Error(`Video failed to load: ${video.error.message || video.error.code}`);
+          }
+          if (video.readyState < 4 || !(video.duration > 0)) {
+            await new Promise((resolve, reject) => {
+              const timer = setTimeout(
+                () =>
+                  reject(
+                    new Error(
+                      `Video timeout (readyState=${video.readyState}, networkState=${video.networkState}, duration=${video.duration})`,
+                    ),
+                  ),
+                5000,
+              );
+              const check = () => {
+                if (video.readyState >= 3 && video.duration > 0) {
+                  clearTimeout(timer);
+                  video.removeEventListener("canplaythrough", check);
+                  video.removeEventListener("loadeddata", check);
+                  video.removeEventListener("durationchange", check);
+                  resolve();
+                }
+              };
+              video.addEventListener("canplaythrough", check);
+              video.addEventListener("loadeddata", check);
+              video.addEventListener("durationchange", check);
+              video.addEventListener(
+                "error",
+                () => {
+                  clearTimeout(timer);
+                  reject(new Error(`Video error: ${video.error?.message || video.error?.code || "unknown"}`));
+                },
+                { once: true },
+              );
+              check();
+            });
+          }
+          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        });
+        await page.waitForTimeout(700);
+      }
+      if (cap.name === "desktop-insights") {
+        await page.waitForSelector('div[role="img"] canvas', { timeout: 5000 });
+        await page.waitForFunction(() => {
+          const canvases = Array.from(document.querySelectorAll('div[role="img"] canvas'));
+          return canvases.length >= 2 && canvases.every((c) => c.width > 0 && c.height > 0);
+        }, { timeout: 5000 });
+        await page.waitForTimeout(350);
+      }
       await page.waitForTimeout(200);
 
       const issues = await auditGeometryAndA11y(page, { checkMobileTouchTargets: Boolean(cap.mobile) });

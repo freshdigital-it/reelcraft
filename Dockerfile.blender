@@ -15,9 +15,12 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci --omit=dev && npm install --no-save tsx
 
-COPY tsconfig.json ./
-COPY src/types.ts ./src/types.ts
-COPY containers/blender ./containers/blender
+COPY --chown=node:node tsconfig.json ./
+COPY --chown=node:node src/types.ts ./src/types.ts
+COPY --chown=node:node src/cloud/url-guard.ts ./src/cloud/url-guard.ts
+COPY --chown=node:node containers/blender ./containers/blender
+
+USER node
 
 EXPOSE 8080
 CMD ["npx", "tsx", "containers/blender/server.ts"]

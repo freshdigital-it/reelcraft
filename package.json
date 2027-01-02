@@ -16,10 +16,13 @@
     "mcp": "tsx src/mcp/server.ts",
     "cf:dev": "wrangler dev",
     "cf:dry-run": "wrangler deploy --dry-run",
+    "cf:staging:dry-run": "wrangler deploy --config wrangler.staging.jsonc --dry-run --containers-rollout=none",
+    "deploy:staging": "wrangler deploy --config wrangler.staging.jsonc --containers-rollout=none",
     "cf:types": "wrangler types",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "verify:ui": "node scripts/verify-ui.mjs",
+    "verify:standards": "node scripts/verify-standards.mjs",
     "verify:all": "npm run typecheck && npm test && npm run studio:build && npx wrangler deploy --dry-run --containers-rollout=none && npm run verify:ui"
   },
   "dependencies": {
@@ -29,6 +32,7 @@
     "@remotion/renderer": "^4.0.0",
     "@tailwindcss/vite": "^4.3.5",
     "@tanstack/react-query": "^5.108.10",
+    "echarts": "^6.1.0",
     "lucide-react": "^0.475.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",

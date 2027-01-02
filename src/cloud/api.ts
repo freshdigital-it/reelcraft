@@ -33,12 +33,16 @@ export async function handleApiRequest(
 ): Promise<Response> {
   const startedAt = Date.now();
   const requestId = request.headers.get("X-Request-Id")?.trim() || `req_${crypto.randomUUID()}`;
+  const noindex = env.STAGING_NOINDEX === "true";
   const url = new URL(request.url);
   let pathname: string;
   try {
     pathname = decodeURIComponent(url.pathname);
   } catch {
-    return applySecurityHeaders(jsonResponse({ error: "Malformed URL path encoding" }, 400), { isPrivate: true });
+    return applySecurityHeaders(jsonResponse({ error: "Malformed URL path encoding" }, 400), {
+      isPrivate: true,
+      noindex,
+    });
   }
   if (pathname.startsWith("/api/v1/")) {
     pathname = `/api/${pathname.slice("/api/v1/".length)}`;
@@ -46,7 +50,7 @@ export async function handleApiRequest(
 
   let tenantId: string | null = null;
   const finalize = (resp: Response, isPrivate = true): Response => {
-    const secured = applySecurityHeaders(resp, { isPrivate });
+    const secured = applySecurityHeaders(resp, { isPrivate, noindex });
     secured.headers.set("X-Request-Id", requestId);
     console.log(
       JSON.stringify({

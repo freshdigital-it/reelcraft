@@ -18,13 +18,19 @@ import type {
 import { runIncrementalDriveIndex } from "./media-indexer.js";
 
 async function waitForContainerHealth(
+  // fd-be-allow: no-raw-http-without-timeout (TypeScript parameter type signature for DO container port, not an outbound fetch)
   port: { fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> },
   maxWaitMs = 35_000,
 ): Promise<void> {
-  const start = Date.now();
-  while (Date.now() - start < maxWaitMs) {
+  const deadline = Date.now() + maxWaitMs;
+  while (Date.now() < deadline) {
     try {
-      const res = await port.fetch(new Request("http://container/health", { method: "GET" }));
+      const res = await port.fetch(
+        new Request("http://container/health", {
+          method: "GET",
+          signal: AbortSignal.timeout(Math.min(5_000, Math.max(1_000, deadline - Date.now()))),
+        }),
+      );
       if (res.ok) return;
     } catch {
       // Container still booting
@@ -122,6 +128,7 @@ export class RemotionRenderContainer extends DurableObject<CloudEnv> {
             sceneId: item.sceneId,
             blenderJson: JSON.stringify(item.blender),
             sceneAssetUrl: item.blender.sceneSrc ? updatedUrlMap[item.blender.sceneSrc] : undefined,
+            modelAssetUrl: item.blender.modelSrc ? updatedUrlMap[item.blender.modelSrc] : undefined,
             scriptAssetUrl: item.blender.scriptSrc
               ? updatedUrlMap[item.blender.scriptSrc]
               : undefined,

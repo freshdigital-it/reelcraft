@@ -271,7 +271,7 @@ describe("v4 domain routes (gates, lexicon, blender-presets)", () => {
         body: JSON.stringify({
           entries: [
             { term: "BMW", spoken: "Bi Em Dabelyu", languageCode: "id-ID" },
-            { term: "Hyrox", spoken: "Hai-roks", languageCode: "id-ID" },
+            { term: "Aura", spoken: "Au-ra", languageCode: "id-ID" },
           ],
         }),
       }),

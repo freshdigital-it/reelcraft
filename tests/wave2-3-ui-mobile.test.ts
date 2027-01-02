@@ -2,7 +2,9 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { createElement } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
+import { MemoryRouter } from "react-router";
 import { describe, expect, it } from "vitest";
 import { handleApiRequest } from "../src/cloud/api";
 import type { CloudEnv } from "../src/cloud/env";
@@ -59,8 +61,8 @@ function createSqliteD1() {
 
 describe("Wave 2 (ReelCraft): Host UI Context, Safe Return Navigation & Dark Theme Tokens", () => {
   it("sanitizes returnUrl strictly against open-redirect, protocol, and /studio or /api/studio self-loops", () => {
-    expect(sanitizeReturnUrl("/demo-studio/content?task=cu-1")).toBe(
-      "/demo-studio/content?task=cu-1",
+    expect(sanitizeReturnUrl("/demo-studio/content?task=task-1")).toBe(
+      "/demo-studio/content?task=task-1",
     );
     expect(sanitizeReturnUrl("https://evil.example/steal")).toBeNull();
     expect(sanitizeReturnUrl("//evil.example/steal")).toBeNull();
@@ -254,7 +256,7 @@ describe("Wave 2 (ReelCraft): Host UI Context, Safe Return Navigation & Dark The
       "web/src/components/InsightsView.tsx",
     ]) {
       const content = readFileSync(path.join(REPO_ROOT, rel), "utf8");
-      expect(content.toLowerCase()).not.toContain("fresh digital");
+      expect(content.toLowerCase()).not.toContain("proprietary-host-brand");
     }
   });
 });
@@ -322,19 +324,49 @@ describe("Wave 3 (ReelCraft): Mobile Timeline Panel, Touch Controls & EN Localiz
   });
 
   it("renders English labels in InsightsView when lang='en'", () => {
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    qc.setQueryData(["insights", "demo-studio", 90], {
+      clientSlug: "demo-studio",
+      windowDays: 90,
+      totalEvaluatedItems: 0,
+      sampleGuardrailThreshold: 5,
+      byHookPattern: [],
+      byVisualHook: [],
+      byAudioStyle: [],
+      byFormat: [],
+      recommendations: [],
+      freshAdsAssets: [],
+    });
+    qc.setQueryData(["coverage-gaps", "demo-studio"], {
+      clientSlug: "demo-studio",
+      indexedActiveAssets: 0,
+      freshUnusedAssets: 0,
+      gaps: [],
+      shotList: [],
+    });
     const html = renderToStaticMarkup(
-      createElement(InsightsView, {
-        lang: "en",
-        clientSlug: "demo-studio",
-        isSuperAdmin: false,
-        capabilities: {
-          canUseReelcraftStudio: true,
-          canManageMediaLibrary: true,
-          canOverrideCloudGpu: false,
-          canApproveMedia: true,
-        },
-        onNotify: () => undefined,
-      }),
+      createElement(
+        MemoryRouter,
+        { initialEntries: ["/w/demo-studio/insights?days=90"] },
+        createElement(
+          QueryClientProvider,
+          { client: qc },
+          createElement(InsightsView, {
+            lang: "en",
+            clientSlug: "demo-studio",
+            isSuperAdmin: false,
+            capabilities: {
+              canUseReelcraftStudio: true,
+              canManageMediaLibrary: true,
+              canOverrideCloudGpu: false,
+              canApproveMedia: true,
+            },
+            onNotify: () => undefined,
+          }),
+        ),
+      ),
     );
     expect(html).toContain("90-Day Hook Patterns");
     expect(html).toContain("Formats &amp; Opening Visuals");

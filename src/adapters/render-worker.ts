@@ -80,6 +80,7 @@ export class RunPodServerlessAdapter implements RenderWorkerAdapter {
           ...req,
         },
       }),
+      signal: AbortSignal.timeout(30_000),
     });
     if (!resp.ok) {
       throw new Error(`RunPod dispatch failed (${resp.status}): ${await resp.text()}`);
@@ -111,6 +112,7 @@ export class RunPodServerlessAdapter implements RenderWorkerAdapter {
           ...req,
         },
       }),
+      signal: AbortSignal.timeout(30_000),
     });
     if (!resp.ok) {
       throw new Error(`RunPod Blender dispatch failed (${resp.status}): ${await resp.text()}`);

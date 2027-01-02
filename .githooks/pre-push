@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+npm run typecheck && node scripts/verify-standards.mjs --full && fd-check-product-readiness --full .

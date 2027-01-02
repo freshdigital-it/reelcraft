@@ -410,7 +410,7 @@ describe("Cloudflare Worker API: Brand Kit -> Spec -> Heavy HOLD -> Local-Mac Cl
         body: JSON.stringify({
           jobId: "heavy-3d-01",
           client: "demo-studio",
-          contentTaskId: "task-demo-1",
+          contentTaskId: "task-1234",
           renderTarget: "auto",
           scenes: [
             {
@@ -458,7 +458,7 @@ describe("Cloudflare Worker API: Brand Kit -> Spec -> Heavy HOLD -> Local-Mac Cl
       new Request("https://studio.example.com/api/runners/heartbeat", {
         method: "POST",
         headers: authHeaders,
-        body: JSON.stringify({ runnerId: "mac-runner-1", runnerType: "local-mac", hostname: "mac-runner" }),
+        body: JSON.stringify({ runnerId: "mac-local-01", runnerType: "local-mac", hostname: "dev-mac" }),
       }),
       env,
       ctx,
@@ -485,7 +485,7 @@ describe("Cloudflare Worker API: Brand Kit -> Spec -> Heavy HOLD -> Local-Mac Cl
       new Request("https://studio.example.com/api/runners/claim", {
         method: "POST",
         headers: authHeaders,
-        body: JSON.stringify({ runnerId: "mac-runner-1" }),
+        body: JSON.stringify({ runnerId: "mac-local-01" }),
       }),
       env,
       ctx,

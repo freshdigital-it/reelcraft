@@ -26,6 +26,7 @@ import {
 } from "../../queries/studio-queries";
 import { useEditorStore } from "../../stores/editor-store";
 import type { JobDetail, StudioCapabilities } from "../../types";
+import { Asset3dPickerField } from "./Asset3dPickerField";
 import { ContactSheetPanel } from "./ContactSheetPanel";
 
 export interface Blender3dStageProps {
@@ -341,12 +342,40 @@ export const Blender3dStage: React.FC<Blender3dStageProps> = ({
               <span>{t("Transparent Background (RGBA Alpha)", "Transparent Background (RGBA Alpha)")}</span>
             </label>
 
+            <Asset3dPickerField
+              clientSlug={clientSlug}
+              lang={lang}
+              modelSrc={blender.modelSrc}
+              sceneSrc={blender.sceneSrc}
+              onSelectAsset={(asset) => {
+                const ref = `r2:${asset.r2Key}`;
+                if (asset.format === "blend") {
+                  updateBlenderField({ sceneSrc: ref, modelSrc: undefined });
+                } else {
+                  updateBlenderField({ modelSrc: ref, sceneSrc: undefined });
+                }
+                pushNotice(
+                  t(`Aset "${asset.name}" dipilih.`, `Asset "${asset.name}" selected.`),
+                  "success",
+                );
+              }}
+            />
+
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Input
                 id="blender-model-src"
                 label={t("Model Asset (.glb / .blend)", "Model Asset (.glb / .blend)")}
-                value={blender.modelSrc ?? ""}
-                onChange={(e) => updateBlenderField({ modelSrc: e.target.value || undefined })}
+                value={blender.modelSrc ?? blender.sceneSrc ?? ""}
+                onChange={(e) => {
+                  const raw = e.target.value.trim();
+                  if (!raw) {
+                    updateBlenderField({ modelSrc: undefined, sceneSrc: undefined });
+                  } else if (raw.toLowerCase().endsWith(".blend")) {
+                    updateBlenderField({ sceneSrc: e.target.value, modelSrc: undefined });
+                  } else {
+                    updateBlenderField({ modelSrc: e.target.value, sceneSrc: undefined });
+                  }
+                }}
                 placeholder="assets/product.glb"
               />
               <Input

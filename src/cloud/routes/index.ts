@@ -1,5 +1,6 @@
 import type { AuthContext } from "../auth.js";
 import type { CloudEnv } from "../env.js";
+import { handleAsset3dRoutes } from "./assets-3d.js";
 import { handleBlenderPresetRoutes } from "./blender-presets.js";
 import { handleContactSheetGenerateRoute } from "./contact-sheet-generate.js";
 import { handleGateRoutes } from "./gates.js";
@@ -39,6 +40,9 @@ export async function handleStudioDomainRoutes(
 
   const lexiconResp = await handleLexiconRoutes(request, env, pathname, auth);
   if (lexiconResp) return lexiconResp;
+
+  const asset3dResp = await handleAsset3dRoutes(request, env, pathname, url, auth);
+  if (asset3dResp) return asset3dResp;
 
   const presetResp = await handleBlenderPresetRoutes(request, env, pathname, url, auth);
   if (presetResp) return presetResp;

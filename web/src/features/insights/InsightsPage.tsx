@@ -26,7 +26,7 @@ export const InsightsPage: React.FC<InsightsPageProps> = ({
         clientSlug={clientSlug}
         isSuperAdmin={isSuperAdmin}
         capabilities={capabilities}
-        onNotify={(msg) => pushNotice(msg)}
+        onNotify={(msg, tone) => pushNotice(msg, tone)}
       />
     </div>
   );

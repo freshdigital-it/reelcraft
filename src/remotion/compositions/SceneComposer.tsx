@@ -44,6 +44,8 @@ export const SceneComposer: React.FC<SceneComposerProps> = ({
 
   const baseDurSec = cursorFrames / fps;
   const outroFrames = Math.max(1, Math.round(spec.outro.durationSec * fps));
+  const hasOpeningHook = Boolean(spec.hook.text && spec.hook.text.trim().length > 0);
+  const hookEndFrame = hasOpeningHook ? Math.round(spec.hook.durationSec * fps) : 0;
 
   return (
     <AbsoluteFill style={{ backgroundColor: brand.backgroundColor }}>
@@ -57,18 +59,23 @@ export const SceneComposer: React.FC<SceneComposerProps> = ({
             resolvedSecondary={sceneMediaMap[scene.id]?.secondary}
             brand={brand}
             isFirstScene={idx === 0}
+            hasOpeningHook={hasOpeningHook}
+            sceneStartFrame={from}
+            hookEndFrame={hookEndFrame}
           />
         </Sequence>
       ))}
 
       <Sequence from={0} durationInFrames={cursorFrames}>
         <LogoBadge logoSrc={logoSrc} />
-        <HookCard
-          text={spec.hook.text}
-          durationSec={spec.hook.durationSec}
-          accentColor={brand.accentColor}
-          fontFamily={brand.fontFamily}
-        />
+        {hasOpeningHook ? (
+          <HookCard
+            text={spec.hook.text}
+            durationSec={spec.hook.durationSec}
+            accentColor={brand.accentColor}
+            fontFamily={brand.fontFamily}
+          />
+        ) : null}
       </Sequence>
 
       {(spec.overlays ?? []).map((layer) => {
@@ -94,6 +101,8 @@ export const SceneComposer: React.FC<SceneComposerProps> = ({
           locationFooter={brand.locationFooter}
           primaryColor={brand.primaryColor}
           fontFamily={brand.fontFamily}
+          cropAnchor={spec.outro.cropAnchor}
+          safeZoom={spec.outro.safeZoom}
         />
       </Sequence>
 
@@ -102,6 +111,7 @@ export const SceneComposer: React.FC<SceneComposerProps> = ({
         accentColor={spec.subtitle.highlightColor ?? brand.accentColor}
         fontFamily={brand.fontFamily}
         outroStartSec={baseDurSec}
+        yOffset={spec.subtitle.yOffset}
       />
     </AbsoluteFill>
   );

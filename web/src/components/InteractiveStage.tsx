@@ -32,8 +32,9 @@ export const InteractiveStage: React.FC<InteractiveStageProps> = ({
     const el = stageWrapRef.current;
     if (!el) return;
     const update = () => {
-      const availH = Math.max(240, el.clientHeight - 28);
-      const availW = Math.max(180, el.clientWidth - 28);
+      const pad = el.clientHeight < 300 ? 12 : 24;
+      const availH = Math.max(136, el.clientHeight - pad);
+      const availW = Math.max(110, el.clientWidth - pad);
       const h = Math.min(availH, availW * (16 / 9));
       const w = h * (9 / 16);
       setBoxSize({ w: Math.floor(w), h: Math.floor(h) });
@@ -92,36 +93,36 @@ export const InteractiveStage: React.FC<InteractiveStageProps> = ({
   return (
     <main className="stage-wrap">
       <div className="stage-toolbar">
-        <div style={{ display: "flex", gap: 6 }}>
+        <div className="stage-mode-group">
           <button
             type="button"
-            className={`btn ${viewMode === "live" ? "btn-primary" : ""}`}
+            className={`btn stage-mode-btn ${viewMode === "live" ? "btn-primary" : ""}`}
             onClick={() => setViewMode("live")}
           >
-            <Play size={13} /> Live Canvas
+            <Play size={13} aria-hidden="true" /> <span className="stage-btn-lbl">Canvas</span>
           </button>
           <button
             type="button"
-            className={`btn ${viewMode === "mp4" ? "btn-primary" : ""}`}
+            className={`btn stage-mode-btn ${viewMode === "mp4" ? "btn-primary" : ""}`}
             disabled={!job.mp4Url}
             onClick={() => setViewMode("mp4")}
           >
-            <FileVideo size={13} /> Rendered MP4
+            <FileVideo size={13} aria-hidden="true" /> <span className="stage-btn-lbl">MP4</span>
           </button>
           <button
             type="button"
-            className={`btn ${viewMode === "sheet" ? "btn-primary" : ""}`}
+            className={`btn stage-mode-btn ${viewMode === "sheet" ? "btn-primary" : ""}`}
             disabled={!job.contactSheetUrl}
             onClick={() => setViewMode("sheet")}
           >
-            <Grid size={13} /> Contact Sheet
+            <Grid size={13} aria-hidden="true" /> <span className="stage-btn-lbl">Sheet</span>
           </button>
         </div>
 
         {viewMode === "live" ? (
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <button type="button" className="btn" onClick={togglePlay} aria-label="Play or Pause">
-              {playing ? <Pause size={14} /> : <Play size={14} />}
+          <div className="stage-play-group">
+            <button type="button" className="btn stage-play-btn" onClick={togglePlay} aria-label="Play or Pause">
+              {playing ? <Pause size={14} aria-hidden="true" /> : <Play size={14} aria-hidden="true" />}
             </button>
             <span className="pill tabular">
               {(currentFrame / fps).toFixed(2)}s / {(totalFrames / fps).toFixed(2)}s
