@@ -309,12 +309,12 @@ describe("P0-3 & QA Remediation: Gate 1 VO & Gate 2 Contact Sheet", () => {
       jobId: "job-vo-1",
       clientSlug: "acme-studio",
       approvedGate: "vo",
-      voText: "Perlindungan Hyrox PPF menahan cat kusam mulai Rp 3 jutaan.",
+      voText: "Perlindungan Aura PPF menahan cat kusam mulai Rp 3 jutaan.",
     });
     db.sqlite
       .prepare(
         `INSERT INTO workspace_lexicon_entries (id, workspace_slug, term, spoken, language_code, created_at, updated_at)
-         VALUES ('lex-1', 'acme-studio', 'Hyrox', 'Hai Roks', 'id-ID', '2026-12-27T07:00:00Z', '2026-12-27T07:00:00Z')`,
+         VALUES ('lex-1', 'acme-studio', 'Aura', 'Au Ra', 'id-ID', '2026-12-27T07:00:00Z', '2026-12-27T07:00:00Z')`,
       )
       .run();
     const headers = await editorHeaders();
@@ -324,7 +324,7 @@ describe("P0-3 & QA Remediation: Gate 1 VO & Gate 2 Contact Sheet", () => {
         method: "POST",
         headers,
         body: JSON.stringify({
-          text: "Perlindungan Hyrox PPF menahan cat kusam mulai Rp 3 jutaan.",
+          text: "Perlindungan Aura PPF menahan cat kusam mulai Rp 3 jutaan.",
           voiceId: "voice-test-1",
           languageCode: "id",
         }),
@@ -348,7 +348,7 @@ describe("P0-3 & QA Remediation: Gate 1 VO & Gate 2 Contact Sheet", () => {
     expect(db.batchCalls).toBeGreaterThanOrEqual(1);
 
     const sentText = String(ttsCalls[0].body.text);
-    expect(sentText).toContain("Hai Roks");
+    expect(sentText).toContain("Au Ra");
     expect(sentText).toContain("pe pe ef");
     expect(sentText).toContain("cet");
     expect(sentText).toContain("tiga jutaan rupiah");
@@ -366,7 +366,7 @@ describe("P0-3 & QA Remediation: Gate 1 VO & Gate 2 Contact Sheet", () => {
         method: "POST",
         headers,
         body: JSON.stringify({
-          text: "Perlindungan Hyrox PPF menahan cat kusam mulai Rp 3 jutaan.",
+          text: "Perlindungan Aura PPF menahan cat kusam mulai Rp 3 jutaan.",
           voiceId: "voice-test-1",
           languageCode: "id",
         }),
@@ -388,13 +388,13 @@ describe("P0-3 & QA Remediation: Gate 1 VO & Gate 2 Contact Sheet", () => {
     expect(ttsCalls).toHaveLength(1);
 
     // Changing lexicon => new hash => re-synth & reset approved -> in_review
-    db.sqlite.prepare(`UPDATE workspace_lexicon_entries SET spoken = 'Ha-i Roks' WHERE id = 'lex-1'`).run();
+    db.sqlite.prepare(`UPDATE workspace_lexicon_entries SET spoken = 'A-u Ra' WHERE id = 'lex-1'`).run();
     const res3 = await handleApiRequest(
       new Request("https://studio.example.com/api/jobs/job-vo-1/vo/generate", {
         method: "POST",
         headers,
         body: JSON.stringify({
-          text: "Perlindungan Hyrox PPF menahan cat kusam mulai Rp 3 jutaan.",
+          text: "Perlindungan Aura PPF menahan cat kusam mulai Rp 3 jutaan.",
           voiceId: "voice-test-1",
           languageCode: "id",
         }),

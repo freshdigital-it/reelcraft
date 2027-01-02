@@ -36,7 +36,10 @@ export async function searchPexels(
       ? `https://api.pexels.com/videos/search?query=${encodeURIComponent(query)}&per_page=${perPage}&orientation=portrait`
       : `https://api.pexels.com/v1/search?query=${encodeURIComponent(query)}&per_page=${perPage}&orientation=portrait`;
 
-  const res = await fetch(url, { headers: { Authorization: apiKey } });
+  const res = await fetch(url, {
+    headers: { Authorization: apiKey },
+    signal: AbortSignal.timeout(20_000),
+  });
   if (!res.ok) {
     throw new Error(`Pexels API error (${res.status}): ${await res.text()}`);
   }
@@ -96,7 +99,7 @@ export async function searchPixabay(
 
   if (kind === "video") {
     const url = `https://pixabay.com/api/videos/?key=${encodeURIComponent(apiKey)}&q=${encodeURIComponent(query)}&per_page=${perPage}`;
-    const res = await fetch(url);
+    const res = await fetch(url, { signal: AbortSignal.timeout(20_000) });
     if (!res.ok) throw new Error(`Pixabay video API error (${res.status})`);
     const json = (await res.json()) as { hits?: Array<Record<string, unknown>> };
     return (json.hits ?? [])
@@ -122,7 +125,7 @@ export async function searchPixabay(
 
   if (kind === "photo") {
     const url = `https://pixabay.com/api/?key=${encodeURIComponent(apiKey)}&q=${encodeURIComponent(query)}&image_type=photo&per_page=${perPage}`;
-    const res = await fetch(url);
+    const res = await fetch(url, { signal: AbortSignal.timeout(20_000) });
     if (!res.ok) throw new Error(`Pixabay photo API error (${res.status})`);
     const json = (await res.json()) as { hits?: Array<Record<string, unknown>> };
     return (json.hits ?? []).map((h) => ({

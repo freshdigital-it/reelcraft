@@ -121,8 +121,31 @@ export function mimeFromKey(key: string): string {
   if (lower.endsWith(".webp")) return "image/webp";
   if (lower.endsWith(".mp3")) return "audio/mpeg";
   if (lower.endsWith(".wav")) return "audio/wav";
+  if (lower.endsWith(".glb")) return "model/gltf-binary";
+  if (lower.endsWith(".gltf")) return "model/gltf+json";
+  if (lower.endsWith(".fbx") || lower.endsWith(".blend")) return "application/octet-stream";
+  if (lower.endsWith(".obj")) return "text/plain; charset=utf-8";
   if (lower.endsWith(".json")) return "application/json; charset=utf-8";
   return "application/octet-stream";
+}
+
+const ATTACHMENT_3D_EXT_RE = /\.(glb|gltf|fbx|blend|obj)$/i;
+
+export function isSafeR2Key(r2Key: string): boolean {
+  if (!r2Key || r2Key.includes("\0") || r2Key.startsWith("/") || r2Key.includes("\\") || r2Key.includes("//")) {
+    return false;
+  }
+  return !r2Key.split("/").some((segment) => segment === "..");
+}
+
+function build3dDownloadHeaders(r2Key: string): Record<string, string> {
+  const out: Record<string, string> = { "X-Content-Type-Options": "nosniff" };
+  if (r2Key.startsWith("assets3d/") && ATTACHMENT_3D_EXT_RE.test(r2Key)) {
+    const base = r2Key.split("/").pop() ?? "asset";
+    const safeBase = base.replace(/[^a-zA-Z0-9._-]/g, "_");
+    out["Content-Disposition"] = `attachment; filename="${safeBase}"`;
+  }
+  return out;
 }
 
 export function formatCatalogRow(row: CatalogAssetRow, semanticScore?: number) {
@@ -206,14 +229,47 @@ export async function canAccessR2Key(
   auth: AuthContext,
   r2Key: string,
 ): Promise<boolean> {
-  if (isInternalSuperAdmin(auth) || auth.kind === "run-token") return true;
+  if (!isSafeR2Key(r2Key)) return false;
+  if (isInternalSuperAdmin(auth)) return true;
+  if (auth.kind === "run-token") {
+    if (!auth.scopedRunId) return false;
+    if (auth.scopedRunId.startsWith("inspect-")) {
+      const fileId = auth.scopedRunId.slice("inspect-".length);
+      if (!fileId) return false;
+      const cacheRow = await env.REELCRAFT_DB.prepare(
+        `SELECT 1 AS ok FROM asset_cache WHERE source_ref = ? AND r2_key = ? LIMIT 1`,
+      )
+        .bind(fileId, r2Key)
+        .first<{ ok: number }>();
+      return Boolean(cacheRow);
+    }
+    const runRow = await env.REELCRAFT_DB.prepare(
+      `SELECT r.job_id, j.client_slug
+       FROM render_runs r
+       JOIN jobs j ON j.job_id = r.job_id
+       WHERE r.run_id = ? LIMIT 1`,
+    )
+      .bind(auth.scopedRunId)
+      .first<{ job_id: string; client_slug: string }>();
+    if (!runRow) return false;
+    if (
+      r2Key.startsWith(`proxies/${runRow.client_slug}/`) ||
+      r2Key.startsWith(`brands/${runRow.client_slug}/`) ||
+      r2Key.startsWith(`cache/${runRow.client_slug}/`) ||
+      r2Key.startsWith(`assets3d/${runRow.client_slug}/`)
+    ) {
+      return true;
+    }
+    return r2Key.startsWith(`jobs/${runRow.job_id}/`);
+  }
   const allowedSlugs = getAccessibleWorkspaceSlugs(auth);
   if (!allowedSlugs || allowedSlugs.length === 0) return false;
   for (const tenant of allowedSlugs) {
     if (
       r2Key.startsWith(`proxies/${tenant}/`) ||
       r2Key.startsWith(`brands/${tenant}/`) ||
-      r2Key.startsWith(`cache/${tenant}/`)
+      r2Key.startsWith(`cache/${tenant}/`) ||
+      r2Key.startsWith(`assets3d/${tenant}/`)
     ) {
       return true;
     }
@@ -261,6 +317,7 @@ export async function serveR2WithRange(
           "Content-Length": String(length),
           "Content-Range": `bytes ${start}-${end}/${head.size}`,
           "Accept-Ranges": "bytes",
+          ...build3dDownloadHeaders(r2Key),
         },
       });
     }
@@ -276,6 +333,7 @@ export async function serveR2WithRange(
       "Content-Type": obj.httpMetadata?.contentType || mimeFromKey(r2Key),
       "Content-Length": String(obj.size),
       "Accept-Ranges": "bytes",
+      ...build3dDownloadHeaders(r2Key),
     },
   });
 }

@@ -109,6 +109,7 @@ export async function getDriveAccessToken(sa: GoogleServiceAccount): Promise<str
       grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
       assertion,
     }),
+    signal: AbortSignal.timeout(20_000),
   });
   if (!tokenResp.ok) {
     throw new Error(`Google OAuth token exchange failed (${tokenResp.status}): ${await tokenResp.text()}`);
@@ -144,6 +145,7 @@ export async function listDriveFolder(sa: GoogleServiceAccount, folderId: string
 
   const resp = await fetch(url.toString(), {
     headers: { Authorization: `Bearer ${token}` },
+    signal: AbortSignal.timeout(30_000),
   });
   if (!resp.ok) {
     throw new Error(`Google Drive list failed (${resp.status}): ${await resp.text()}`);
@@ -224,6 +226,7 @@ export async function getDriveFileMeta(
   url.searchParams.set("fields", "id,name,mimeType,size,parents");
   const resp = await fetch(url.toString(), {
     headers: { Authorization: `Bearer ${token}` },
+    signal: AbortSignal.timeout(30_000),
   });
   if (!resp.ok) {
     throw new Error(`Google Drive file metadata failed (${resp.status}): ${await resp.text()}`);
@@ -282,6 +285,7 @@ export async function downloadDriveFileStream(
   const url = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`;
   const resp = await fetch(url, {
     headers: { Authorization: `Bearer ${token}` },
+    signal: AbortSignal.timeout(120_000),
   });
   if (!resp.ok || !resp.body) {
     throw new Error(`Google Drive download failed (${resp.status})`);

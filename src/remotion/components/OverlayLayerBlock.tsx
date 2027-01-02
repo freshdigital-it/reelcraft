@@ -1,8 +1,12 @@
 import React from "react";
-import { Img, spring, useCurrentFrame, useVideoConfig } from "remotion";
+import { Img, OffthreadVideo, spring, useCurrentFrame, useRemotionEnvironment, useVideoConfig, Video } from "remotion";
 import type { BrandKit, OverlayLayer } from "../../types";
 import { evaluateKeyframes } from "./keyframeEval";
 import { resolveMediaSrc } from "./mediaSrc";
+
+function isVideoMedia(src?: string): boolean {
+  return Boolean(src && /\.(mp4|mov|m4v|webm)(\?.*)?$/i.test(src));
+}
 
 export const OverlayLayerBlock: React.FC<{
   layer: OverlayLayer;
@@ -13,7 +17,7 @@ export const OverlayLayerBlock: React.FC<{
   const { fps, durationInFrames } = useVideoConfig();
   const progress = durationInFrames > 1 ? frame / (durationInFrames - 1) : 0;
 
-  const enter = spring({ frame, fps, config: { damping: 15, stiffness: 200 } });
+  const enter = spring({ frame, fps, config: { damping: 16, stiffness: 200 } });
   const kf = evaluateKeyframes(layer.keyframes, progress, {
     x: layer.x,
     y: layer.y,
@@ -22,7 +26,10 @@ export const OverlayLayerBlock: React.FC<{
     opacity: 1,
   });
 
+  const { isRendering } = useRemotionEnvironment();
   const media = resolvedMedia ?? layer.mediaSrc;
+  const allowSubtitle = !(brand.visualPolicy?.forbidOverlaySubtitle ?? true);
+  const VideoTag = isRendering ? OffthreadVideo : Video;
 
   return (
     <div
@@ -31,20 +38,32 @@ export const OverlayLayerBlock: React.FC<{
         left: 54,
         top: 520,
         opacity: enter * kf.opacity,
-        transform: `translate(${kf.x}px, ${kf.y}px) scale(${kf.scale * (0.92 + 0.08 * enter)}) rotate(${kf.rotation}deg)`,
+        transform: `translate(${kf.x}px, ${kf.y}px) scale(${kf.scale * (0.94 + 0.06 * enter)}) rotate(${kf.rotation}deg)`,
         transformOrigin: "center center",
         pointerEvents: "none",
       }}
     >
-      {layer.kind === "pip-image" && media ? (
+      {layer.kind === "pip-3d" && media ? (
+        <div style={{ width: 460, height: 460 }}>
+          {isVideoMedia(media) ? (
+            <VideoTag
+              src={resolveMediaSrc(media)}
+              muted
+              transparent
+              style={{ width: "100%", height: "100%", objectFit: "contain" }}
+            />
+          ) : (
+            <Img src={resolveMediaSrc(media)} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
+          )}
+        </div>
+      ) : layer.kind === "pip-image" && media ? (
         <div
           style={{
-            width: 340,
-            height: 340,
-            borderRadius: 24,
+            width: 332,
+            height: 332,
+            borderRadius: 16,
             overflow: "hidden",
-            border: `4px solid ${brand.accentColor}`,
-            boxShadow: "0 18px 44px rgba(0,0,0,0.5)",
+            boxShadow: "0 18px 42px rgba(0, 0, 0, 0.48)",
           }}
         >
           <Img src={resolveMediaSrc(media)} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
@@ -52,40 +71,57 @@ export const OverlayLayerBlock: React.FC<{
       ) : (
         <div
           style={{
-            backgroundColor: layer.kind === "badge" ? brand.primaryColor : "rgba(17,17,19,0.86)",
-            borderLeft: layer.kind === "badge" ? "none" : `6px solid ${brand.accentColor}`,
-            borderRadius: 16,
-            padding: "16px 24px",
-            boxShadow: "0 14px 36px rgba(0,0,0,0.45)",
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 14,
+            backgroundColor: layer.kind === "badge" ? brand.primaryColor : "rgba(15, 16, 19, 0.88)",
+            borderRadius: 14,
+            padding: "14px 22px",
+            boxShadow: "0 12px 30px rgba(0, 0, 0, 0.42)",
             maxWidth: 880,
           }}
         >
-          {layer.title ? (
-            <div
+          {layer.kind !== "badge" ? (
+            <span
               style={{
-                fontFamily: brand.fontFamily,
-                fontSize: 36,
-                fontWeight: 800,
-                color: "#FFFFFF",
-                lineHeight: 1.15,
+                width: 10,
+                height: 10,
+                borderRadius: 999,
+                backgroundColor: brand.accentColor,
+                flexShrink: 0,
               }}
-            >
-              {layer.title}
-            </div>
+            />
           ) : null}
-          {layer.subtitle ? (
-            <div
-              style={{
-                marginTop: 6,
-                fontFamily: brand.fontFamily,
-                fontSize: 24,
-                fontWeight: 600,
-                color: "rgba(255,255,255,0.78)",
-              }}
-            >
-              {layer.subtitle}
-            </div>
-          ) : null}
+          <div>
+            {layer.title ? (
+              <div
+                style={{
+                  fontFamily: brand.fontFamily,
+                  fontSize: 34,
+                  fontWeight: 800,
+                  color: "#FFFFFF",
+                  lineHeight: 1.18,
+                  letterSpacing: "-0.02em",
+                  textWrap: "balance",
+                }}
+              >
+                {layer.title}
+              </div>
+            ) : null}
+            {allowSubtitle && layer.subtitle ? (
+              <div
+                style={{
+                  marginTop: 6,
+                  fontFamily: brand.fontFamily,
+                  fontSize: 24,
+                  fontWeight: 600,
+                  color: "rgba(255, 255, 255, 0.84)",
+                }}
+              >
+                {layer.subtitle}
+              </div>
+            ) : null}
+          </div>
         </div>
       )}
     </div>

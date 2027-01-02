@@ -181,7 +181,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               <input
                 id="content-task-id"
                 className="input tabular"
-                placeholder="task-123..."
+                placeholder="task-123"
                 value={job.spec.contentTaskId ?? ""}
                 onChange={(e) =>
                   onUpdateSpec({

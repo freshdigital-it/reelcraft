@@ -40,7 +40,7 @@ async function downloadFile(
   if (token && isSameOriginUrl(url, trustedOrigin)) {
     headers.Authorization = `Bearer ${token}`;
   }
-  const resp = await fetch(url, { headers });
+  const resp = await fetch(url, { headers, signal: AbortSignal.timeout(120_000) });
   if (!resp.ok) throw new Error(`Download failed (${resp.status}) for ${url}`);
   writeFileSync(dest, Buffer.from(await resp.arrayBuffer()));
 }
@@ -63,6 +63,7 @@ async function uploadArtifact(
       "Content-Length": String(buf.byteLength),
     },
     body: buf,
+    signal: AbortSignal.timeout(120_000),
   });
   if (!resp.ok) {
     throw new Error(`Upload artifact ${artifact} failed (${resp.status}): ${await resp.text()}`);
@@ -88,6 +89,7 @@ export async function sendHeartbeat(
       capabilities: detectMacCapabilities(),
       activeJobId,
     }),
+    signal: AbortSignal.timeout(15_000),
   });
   if (!resp.ok) {
     throw new Error(`Heartbeat failed (${resp.status}): ${await resp.text()}`);
@@ -202,6 +204,7 @@ export async function processClaimedRun(
           voAlignmentR2Key,
           voTextHash: computeVoCacheKey(finalSpec, brand),
         }),
+        signal: AbortSignal.timeout(30_000),
       },
     );
     if (!completeResp.ok) {
@@ -224,6 +227,7 @@ export async function processClaimedRun(
           "Content-Type": "application/json",
         },
         body: JSON.stringify({ ok: false, error: errorMsg, logs }),
+        signal: AbortSignal.timeout(15_000),
       },
     ).catch(() => {});
     await sendHeartbeat(cfg, null).catch(() => {});
@@ -245,6 +249,7 @@ export async function pollOnce(
       "Content-Type": "application/json",
     },
     body: JSON.stringify({ runnerId: cfg.runnerId, provider: "local-mac" }),
+    signal: AbortSignal.timeout(20_000),
   });
   if (!resp.ok) {
     throw new Error(`Claim failed (${resp.status}): ${await resp.text()}`);

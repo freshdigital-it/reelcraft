@@ -15,10 +15,12 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci
 
-COPY tsconfig.json remotion.config.ts ./
-COPY src ./src
-COPY containers/remotion ./containers/remotion
-COPY assets ./assets
+COPY --chown=node:node tsconfig.json remotion.config.ts ./
+COPY --chown=node:node src ./src
+COPY --chown=node:node containers/remotion ./containers/remotion
+COPY --chown=node:node assets ./assets
+
+USER node
 
 EXPOSE 8080
 CMD ["npx", "tsx", "containers/remotion/server.ts"]

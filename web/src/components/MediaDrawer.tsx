@@ -164,7 +164,11 @@ export const MediaDrawer: React.FC<MediaDrawerProps> = ({
                     if (item.isDir) setDirStack((prev) => [...prev, item.relPath]);
                   }}
                 >
-                  {item.isDir ? <Folder size={14} color="#2563eb" /> : <Film size={14} color="#475569" />}
+                  {item.isDir ? (
+                    <Folder size={14} style={{ color: "var(--primary)" }} />
+                  ) : (
+                    <Film size={14} style={{ color: "var(--muted)" }} />
+                  )}
                   <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.name}</span>
                 </button>
                 {item.isMedia ? (
@@ -272,7 +276,7 @@ export const MediaDrawer: React.FC<MediaDrawerProps> = ({
               >
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", width: "100%" }}>
                   <span style={{ fontWeight: 600 }}>{label}</span>
-                  <Plus size={14} color="#2563eb" />
+                  <Plus size={14} style={{ color: "var(--primary)" }} />
                 </div>
               </button>
             ))}
@@ -282,9 +286,9 @@ export const MediaDrawer: React.FC<MediaDrawerProps> = ({
               <button key={kind} type="button" className="list-item" onClick={() => onAddOverlay(kind)}>
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", width: "100%" }}>
                   <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 600 }}>
-                    <Layers size={13} color="#2563eb" /> {kind}
+                    <Layers size={13} style={{ color: "var(--primary)" }} /> {kind}
                   </span>
-                  <Plus size={14} color="#2563eb" />
+                  <Plus size={14} style={{ color: "var(--primary)" }} />
                 </div>
               </button>
             ))}

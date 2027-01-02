@@ -100,11 +100,15 @@ export function resolveBrandKit(brandRow: BrandRow | null, clientSlug: string): 
 }
 
 export function isOwnedR2Ref(r2Key: string, clientSlug: string, jobId: string): boolean {
-  if (r2Key.includes("..")) return false;
+  if (!r2Key || r2Key.includes("\0") || r2Key.startsWith("/") || r2Key.includes("\\") || r2Key.includes("//")) {
+    return false;
+  }
+  if (r2Key.split("/").some((segment) => segment === "..")) return false;
   return (
     r2Key.startsWith(`proxies/${clientSlug}/`) ||
     r2Key.startsWith(`brands/${clientSlug}/`) ||
     r2Key.startsWith(`cache/${clientSlug}/`) ||
+    r2Key.startsWith(`assets3d/${clientSlug}/`) ||
     r2Key.startsWith(`jobs/${jobId}/`)
   );
 }
@@ -139,14 +143,15 @@ export function buildResetGateStatement(
 export async function runAtomicBatch(
   db: D1Database,
   stmts: D1PreparedStatement[],
-): Promise<void> {
+): Promise<Array<{ meta?: { changes?: number } }>> {
   if (typeof db.batch === "function") {
-    await db.batch(stmts);
-    return;
+    return (await db.batch(stmts)) as Array<{ meta?: { changes?: number } }>;
   }
+  const results: Array<{ meta?: { changes?: number } }> = [];
   for (const s of stmts) {
-    await s.run();
+    results.push((await s.run()) as { meta?: { changes?: number } });
   }
+  return results;
 }
 
 export async function readGateRecord(

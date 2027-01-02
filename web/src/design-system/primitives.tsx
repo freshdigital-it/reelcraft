@@ -273,10 +273,20 @@ export const Modal: React.FC<{
   open: boolean;
   title: string;
   onClose: () => void;
+  disableClose?: boolean;
   children: React.ReactNode;
   footer?: React.ReactNode;
   maxWidthClass?: string;
-}> = ({ open, title, onClose, children, footer, maxWidthClass = "max-w-lg" }) => {
+}> = ({ open, title, onClose, disableClose = false, children, footer, maxWidthClass = "max-w-lg" }) => {
+  React.useEffect(() => {
+    if (!open || disableClose) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, disableClose, onClose]);
+
   if (!open) return null;
   return (
     <div
@@ -284,7 +294,9 @@ export const Modal: React.FC<{
       role="dialog"
       aria-modal="true"
       aria-label={title}
-      onClick={onClose}
+      onClick={() => {
+        if (!disableClose) onClose();
+      }}
     >
       <div
         className={cn(
@@ -293,15 +305,15 @@ export const Modal: React.FC<{
         )}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-border px-5 py-3.5">
+        <div className="flex items-center justify-between border-b border-border px-6 py-4">
           <h2 className="text-sm font-bold text-text">{title}</h2>
-          <Button variant="ghost" size="sm" onClick={onClose} aria-label="Tutup">
+          <Button variant="ghost" size="sm" disabled={disableClose} onClick={onClose} aria-label="Tutup">
             <X size={14} aria-hidden="true" />
           </Button>
         </div>
-        <div className="max-h-[75vh] overflow-y-auto px-5 py-4">{children}</div>
+        <div className="max-h-[75vh] overflow-y-auto p-6">{children}</div>
         {footer ? (
-          <div className="flex items-center justify-end gap-2 border-t border-border bg-surface-2 px-5 py-3">
+          <div className="flex items-center justify-end gap-2 border-t border-border bg-surface-2 px-6 py-3.5">
             {footer}
           </div>
         ) : null}

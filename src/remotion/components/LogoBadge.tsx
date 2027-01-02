@@ -2,22 +2,31 @@ import React from "react";
 import { Img } from "remotion";
 import { resolveMediaSrc } from "./mediaSrc";
 
-export const LogoBadge: React.FC<{ logoSrc: string }> = ({ logoSrc }) => (
-  <div
-    style={{
-      position: "absolute",
-      top: 110,
-      left: 54,
-      pointerEvents: "none",
-    }}
-  >
-    <Img
-      src={resolveMediaSrc(logoSrc)}
+export const LogoBadge: React.FC<{ logoSrc: string }> = ({ logoSrc }) => {
+  if (!logoSrc) return null;
+  return (
+    <div
       style={{
-        height: 64,
-        borderRadius: 14,
-        boxShadow: "0 10px 30px rgba(0,0,0,0.45)",
+        position: "absolute",
+        top: 108,
+        left: 54,
+        backgroundColor: "rgba(255, 255, 255, 0.96)",
+        borderRadius: 12,
+        padding: "10px 18px",
+        boxShadow: "0 10px 26px rgba(0, 0, 0, 0.34)",
+        display: "inline-flex",
+        alignItems: "center",
+        pointerEvents: "none",
       }}
-    />
-  </div>
-);
+    >
+      <Img
+        src={resolveMediaSrc(logoSrc)}
+        style={{
+          height: 42,
+          width: "auto",
+          display: "block",
+        }}
+      />
+    </div>
+  );
+};

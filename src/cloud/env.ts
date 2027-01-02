@@ -66,6 +66,7 @@ export interface BlenderRenderRpcPayload {
   sceneId: string;
   blenderJson: string;
   sceneAssetUrl?: string;
+  modelAssetUrl?: string;
   scriptAssetUrl?: string;
   callbackBaseUrl: string;
   callbackToken: string;
@@ -106,6 +107,7 @@ export interface CloudEnv
   ADMIN_BOOTSTRAP_SECRET?: string; // dedicated secret (min 16 chars) for one-time POST /api/auth/bootstrap-admin
   INTEGRATION_ENCRYPTION_KEY?: string; // AES-GCM key (min 16 chars) for workspace integration secrets; falls back to TOTP_ENCRYPTION_KEY
   PUBLIC_ORIGIN?: string;
+  STAGING_NOINDEX?: string; // "true" emits X-Robots-Tag: noindex, nofollow on all responses
   AUTH_MODES?: string; // comma-separated: "standalone,trusted_proxy" (default: "standalone,trusted_proxy")
   TRUSTED_PROXY_REDIRECT_URL?: string; // optional redirect for unauthenticated root visits
   RUNNER_HEARTBEAT_TTL_SEC?: string;
@@ -134,6 +136,8 @@ export interface CloudEnv
   ELEVENLABS_API_KEY?: string;
   ELEVENLABS_API_BASE?: string; // optional override (HTTPS or loopback http://127.0.0.1 for local Digital Twin tests)
   ELEVENLABS_VOICE_ID?: string;
+  AI_USAGE_LEDGER_URL?: string;
+  AI_USAGE_LEDGER_INGEST_TOKEN?: string;
   PEXELS_API_KEY?: string;
   PIXABAY_API_KEY?: string;
   RUNPOD_API_KEY?: string;

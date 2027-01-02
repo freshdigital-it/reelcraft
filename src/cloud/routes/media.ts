@@ -437,7 +437,9 @@ export async function handleMediaRoutes(
     if (!validated.ok) {
       return jsonResponse({ error: validated.reason }, 400);
     }
-    const resp = await fetch(validated.url.toString());
+    const resp = await fetch(validated.url.toString(), {
+      signal: AbortSignal.timeout(120_000),
+    });
     if (!resp.ok) {
       return jsonResponse({ error: `Failed fetching stock (${resp.status})` }, 502);
     }

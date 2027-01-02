@@ -16,7 +16,7 @@ export const HookCard: React.FC<{
   const enter = spring({
     frame,
     fps,
-    config: { damping: 15, stiffness: 180 },
+    config: { damping: 16, stiffness: 190 },
   });
   const exitOpacity = interpolate(
     frame,
@@ -31,30 +31,43 @@ export const HookCard: React.FC<{
         position: "absolute",
         left: 54,
         right: 54,
-        top: 230,
-        opacity: Math.min(0.25 + 0.75 * enter, exitOpacity),
-        transform: `translateY(${(1 - enter) * 26}px)`,
+        top: 214,
+        opacity: Math.min(0.3 + 0.7 * enter, exitOpacity),
+        transform: `translateY(${(1 - enter) * 20}px)`,
         pointerEvents: "none",
       }}
     >
       <div
         style={{
-          display: "inline-block",
-          backgroundColor: "rgba(17, 17, 19, 0.82)",
-          borderLeft: `8px solid ${accentColor}`,
-          borderRadius: 16,
-          padding: "20px 28px",
-          boxShadow: "0 14px 36px rgba(0,0,0,0.45)",
+          display: "inline-flex",
+          alignItems: "flex-start",
+          gap: 18,
+          maxWidth: 920,
+          backgroundColor: "rgba(15, 16, 19, 0.88)",
+          borderRadius: 14,
+          padding: "22px 28px",
+          boxShadow: "0 14px 34px rgba(0, 0, 0, 0.44)",
         }}
       >
+        <span
+          style={{
+            width: 12,
+            height: 12,
+            borderRadius: 999,
+            backgroundColor: accentColor,
+            marginTop: 22,
+            flexShrink: 0,
+          }}
+        />
         <div
           style={{
             fontFamily,
-            fontSize: 54,
-            fontWeight: 900,
-            lineHeight: 1.12,
+            fontSize: 52,
+            fontWeight: 800,
+            lineHeight: 1.14,
             letterSpacing: "-0.025em",
             color: "#FFFFFF",
+            textWrap: "balance",
           }}
         >
           {text}

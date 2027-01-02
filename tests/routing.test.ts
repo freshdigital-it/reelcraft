@@ -33,7 +33,7 @@ function makeSpec(overrides: Record<string, unknown> = {}) {
 describe("Schema v2.1 & Validator Core", () => {
   it("accepts gdrive:, r2:, contentTaskId, renderTarget, and blender-3d", () => {
     const spec = makeSpec({
-      contentTaskId: "z8tj1j7jw4",
+      contentTaskId: "task-1234",
       renderTarget: "auto",
       scenes: [
         {
@@ -46,7 +46,7 @@ describe("Schema v2.1 & Validator Core", () => {
     });
     const res = validateVideoSpecObject(spec, baseBrand);
     expect(res.errors).toEqual([]);
-    expect(spec.contentTaskId).toBe("z8tj1j7jw4");
+    expect(spec.contentTaskId).toBe("task-1234");
     expect(baseBrand.googleDriveFolderId).toBe("1AbCdEfGhIjKlMnOpQrStUvWxYz");
   });
 
@@ -110,7 +110,7 @@ describe("3-Tier Render Routing (Cloudflare / Local-Mac / HOLD -> RunPod)", () =
 
     const decision = resolveRenderDispatch(spec, {
       localMacOnline: true,
-      localMacRunnerId: "mac-fdmac",
+      localMacRunnerId: "mac-local-01",
       runpodConfigured: true,
     });
     expect(decision.action).toBe("dispatch");

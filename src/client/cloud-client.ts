@@ -26,6 +26,7 @@ export class ReelCraftCloudClient {
   private async requestJson<T>(path: string, init: RequestInit = {}): Promise<T> {
     const resp = await fetch(`${this.baseUrl}${path}`, {
       ...init,
+      signal: init.signal ?? AbortSignal.timeout(30_000),
       headers: {
         Authorization: `Bearer ${this.apiToken}`,
         ...(init.body && typeof init.body === "string"
@@ -54,7 +55,7 @@ export class ReelCraftCloudClient {
     } catch {
       // Do not attach Authorization on malformed URL
     }
-    const resp = await fetch(fullUrl, { headers });
+    const resp = await fetch(fullUrl, { headers, signal: AbortSignal.timeout(120_000) });
     if (!resp.ok) {
       throw new Error(`Download failed (${resp.status}): ${fullUrl}`);
     }
@@ -86,6 +87,7 @@ export class ReelCraftCloudClient {
           "Content-Length": String(buf.byteLength),
         },
         body: buf,
+        signal: AbortSignal.timeout(30_000),
       },
     );
     if (!resp.ok) {

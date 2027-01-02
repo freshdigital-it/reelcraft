@@ -4,8 +4,15 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { validateSafeOutboundHttpsUrl } from "../../src/cloud/url-guard.js";
 import { BlenderSpecSchema } from "../../src/types.js";
+import {
+  downloadToFile,
+  extractModelExtension,
+  isAllowedCallbackBaseUrl,
+  normalizeAllowedCallbackOrigin,
+} from "./network-utils.js";
+
+export { downloadToFile, isAllowedCallbackBaseUrl, normalizeAllowedCallbackOrigin };
 
 const execFileAsync = promisify(execFile);
 
@@ -35,37 +42,6 @@ function sendJson(res: ServerResponse, status: number, payload: unknown): void {
   res.end(JSON.stringify(payload));
 }
 
-function isSameOriginUrl(targetUrl: string, trustedOrigin?: string): boolean {
-  if (!trustedOrigin) return false;
-  try {
-    return new URL(targetUrl).origin === new URL(trustedOrigin).origin;
-  } catch {
-    return false;
-  }
-}
-
-async function downloadToFile(
-  url: string,
-  destPath: string,
-  authToken?: string,
-  trustedOrigin?: string,
-): Promise<void> {
-  const sameOrigin = isSameOriginUrl(url, trustedOrigin);
-  if (!sameOrigin) {
-    const check = validateSafeOutboundHttpsUrl(url);
-    if (!check.valid) {
-      throw new Error(`Blocked unsafe outbound URL: ${check.reason ?? "invalid"}`);
-    }
-  }
-  const headers: Record<string, string> = {};
-  if (authToken && sameOrigin) {
-    headers.Authorization = `Bearer ${authToken}`;
-  }
-  const resp = await fetch(url, { headers, signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) });
-  if (!resp.ok) throw new Error(`Download failed (${resp.status}): ${url}`);
-  writeFileSync(destPath, Buffer.from(await resp.arrayBuffer()));
-}
-
 async function handleBlenderRender(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const body = await readJson<{
     runId: string;
@@ -73,6 +49,7 @@ async function handleBlenderRender(req: IncomingMessage, res: ServerResponse): P
     sceneId: string;
     blender: unknown;
     sceneAssetUrl?: string;
+    modelAssetUrl?: string;
     scriptAssetUrl?: string;
     callbackBaseUrl: string;
     callbackToken?: string;
@@ -81,6 +58,13 @@ async function handleBlenderRender(req: IncomingMessage, res: ServerResponse): P
   const SAFE_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
   if (!SAFE_ID_RE.test(body.runId ?? "") || !SAFE_ID_RE.test(body.sceneId ?? "")) {
     sendJson(res, 400, { ok: false, error: "Invalid runId or sceneId format" });
+    return;
+  }
+  const callbackOrigin = body.callbackBaseUrl
+    ? normalizeAllowedCallbackOrigin(body.callbackBaseUrl)
+    : null;
+  if (!callbackOrigin) {
+    sendJson(res, 400, { ok: false, error: "Invalid callbackBaseUrl" });
     return;
   }
 
@@ -95,7 +79,7 @@ async function handleBlenderRender(req: IncomingMessage, res: ServerResponse): P
     let hasSceneBlend = false;
     if (body.sceneAssetUrl) {
       const blendPath = resolve(workDir, "scene.blend");
-      await downloadToFile(body.sceneAssetUrl, blendPath, body.callbackToken, body.callbackBaseUrl);
+      await downloadToFile(body.sceneAssetUrl, blendPath, body.callbackToken, callbackOrigin);
       args.push(blendPath);
       hasSceneBlend = true;
     } else {
@@ -103,16 +87,20 @@ async function handleBlenderRender(req: IncomingMessage, res: ServerResponse): P
     }
 
     let modelPath: string | undefined;
-    if (spec.modelSrc && (spec.modelSrc.startsWith("http://") || spec.modelSrc.startsWith("https://"))) {
-      const extMatch = new URL(spec.modelSrc).pathname.match(/\.(glb|gltf|obj|fbx)$/i);
-      modelPath = resolve(workDir, `model${extMatch ? extMatch[0] : ".glb"}`);
-      await downloadToFile(spec.modelSrc, modelPath, body.callbackToken, body.callbackBaseUrl);
+    const modelSourceUrl =
+      body.modelAssetUrl ||
+      (spec.modelSrc && (spec.modelSrc.startsWith("http://") || spec.modelSrc.startsWith("https://"))
+        ? spec.modelSrc
+        : undefined);
+    if (modelSourceUrl) {
+      modelPath = resolve(workDir, `model${extractModelExtension(modelSourceUrl)}`);
+      await downloadToFile(modelSourceUrl, modelPath, body.callbackToken, callbackOrigin);
     }
 
     let scriptPath = resolve(__dirname, "default_scene.py");
     if (body.scriptAssetUrl) {
       scriptPath = resolve(workDir, "render_script.py");
-      await downloadToFile(body.scriptAssetUrl, scriptPath, body.callbackToken, body.callbackBaseUrl);
+      await downloadToFile(body.scriptAssetUrl, scriptPath, body.callbackToken, callbackOrigin);
     }
 
     const totalFrames =
@@ -225,18 +213,20 @@ async function handleBlenderRender(req: IncomingMessage, res: ServerResponse): P
     }
 
     const artifact = `blender-${body.sceneId}.${outExt}`;
-    const uploadUrl = `${body.callbackBaseUrl.replace(/\/+$/, "")}/api/runners/${encodeURIComponent(body.runId)}/upload?artifact=${encodeURIComponent(artifact)}`;
+    const uploadUrl = `${callbackOrigin}/api/runners/${encodeURIComponent(body.runId)}/upload?artifact=${encodeURIComponent(artifact)}`;
     const buf = readFileSync(finalFile);
     const contentType =
       outExt === "png" ? "image/png" : outExt === "webm" ? "video/webm" : "video/mp4";
     const uploadResp = await fetch(uploadUrl, {
       method: "PUT",
+      redirect: "manual",
       headers: {
         "Content-Type": contentType,
         "Content-Length": String(buf.byteLength),
         ...(body.callbackToken ? { Authorization: `Bearer ${body.callbackToken}` } : {}),
       },
       body: buf,
+      signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
     });
     if (!uploadResp.ok) {
       throw new Error(`Blender artifact upload failed (${uploadResp.status}): ${await uploadResp.text()}`);
@@ -269,20 +259,6 @@ function pickContactSheetFrameNumbers(start: number, end: number): number[] {
   return unique;
 }
 
-function isAllowedCallbackBaseUrl(raw: string): boolean {
-  const check = validateSafeOutboundHttpsUrl(raw);
-  if (check.valid) return true;
-  if (process.env.ALLOW_DEV_LOOPBACK === "true") {
-    try {
-      const u = new URL(raw);
-      return u.protocol === "http:" && (u.hostname === "127.0.0.1" || u.hostname === "localhost");
-    } catch {
-      return false;
-    }
-  }
-  return false;
-}
-
 async function handleBlenderContactSheet(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const body = await readJson<{
     runId: string;
@@ -291,6 +267,7 @@ async function handleBlenderContactSheet(req: IncomingMessage, res: ServerRespon
     blender: unknown;
     cellWidth?: number;
     sceneAssetUrl?: string;
+    modelAssetUrl?: string;
     scriptAssetUrl?: string;
     callbackBaseUrl: string;
     callbackToken?: string;
@@ -301,7 +278,10 @@ async function handleBlenderContactSheet(req: IncomingMessage, res: ServerRespon
     sendJson(res, 400, { ok: false, error: "Invalid runId or sceneId format" });
     return;
   }
-  if (!body.callbackBaseUrl || !isAllowedCallbackBaseUrl(body.callbackBaseUrl)) {
+  const callbackOrigin = body.callbackBaseUrl
+    ? normalizeAllowedCallbackOrigin(body.callbackBaseUrl)
+    : null;
+  if (!callbackOrigin) {
     sendJson(res, 400, { ok: false, error: "Invalid callbackBaseUrl" });
     return;
   }
@@ -318,7 +298,7 @@ async function handleBlenderContactSheet(req: IncomingMessage, res: ServerRespon
     let hasSceneBlend = false;
     if (body.sceneAssetUrl) {
       const blendPath = resolve(workDir, "scene.blend");
-      await downloadToFile(body.sceneAssetUrl, blendPath, body.callbackToken, body.callbackBaseUrl);
+      await downloadToFile(body.sceneAssetUrl, blendPath, body.callbackToken, callbackOrigin);
       args.push(blendPath);
       hasSceneBlend = true;
     } else {
@@ -326,16 +306,20 @@ async function handleBlenderContactSheet(req: IncomingMessage, res: ServerRespon
     }
 
     let modelPath: string | undefined;
-    if (spec.modelSrc && (spec.modelSrc.startsWith("http://") || spec.modelSrc.startsWith("https://"))) {
-      const extMatch = new URL(spec.modelSrc).pathname.match(/\.(glb|gltf|obj|fbx)$/i);
-      modelPath = resolve(workDir, `model${extMatch ? extMatch[0] : ".glb"}`);
-      await downloadToFile(spec.modelSrc, modelPath, body.callbackToken, body.callbackBaseUrl);
+    const modelSourceUrl =
+      body.modelAssetUrl ||
+      (spec.modelSrc && (spec.modelSrc.startsWith("http://") || spec.modelSrc.startsWith("https://"))
+        ? spec.modelSrc
+        : undefined);
+    if (modelSourceUrl) {
+      modelPath = resolve(workDir, `model${extractModelExtension(modelSourceUrl)}`);
+      await downloadToFile(modelSourceUrl, modelPath, body.callbackToken, callbackOrigin);
     }
 
     let scriptPath = resolve(__dirname, "default_scene.py");
     if (body.scriptAssetUrl) {
       scriptPath = resolve(workDir, "render_script.py");
-      await downloadToFile(body.scriptAssetUrl, scriptPath, body.callbackToken, body.callbackBaseUrl);
+      await downloadToFile(body.scriptAssetUrl, scriptPath, body.callbackToken, callbackOrigin);
     }
 
     const totalFrames = Math.max(4, Math.round(spec.durationSec * spec.fps));
@@ -393,10 +377,11 @@ async function handleBlenderContactSheet(req: IncomingMessage, res: ServerRespon
       { timeout: 60_000, maxBuffer: 2 * 1024 * 1024 },
     );
 
-    const uploadUrl = `${body.callbackBaseUrl.replace(/\/+$/, "")}/api/runners/${encodeURIComponent(body.runId)}/upload?artifact=contact-sheet`;
+    const uploadUrl = `${callbackOrigin}/api/runners/${encodeURIComponent(body.runId)}/upload?artifact=contact-sheet`;
     const buf = readFileSync(contactSheetPath);
     const uploadResp = await fetch(uploadUrl, {
       method: "PUT",
+      redirect: "manual",
       headers: {
         "Content-Type": "image/png",
         "Content-Length": String(buf.byteLength),
@@ -426,7 +411,7 @@ async function handleBlenderContactSheet(req: IncomingMessage, res: ServerRespon
   }
 }
 
-const server = createServer((req, res) => {
+export function handleBlenderRequest(req: IncomingMessage, res: ServerResponse): void {
   if (req.method === "GET" && req.url === "/health") {
     sendJson(res, 200, { ok: true, worker: "blender" });
     return;
@@ -440,8 +425,16 @@ const server = createServer((req, res) => {
     return;
   }
   sendJson(res, 404, { error: "Not found" });
-});
+}
 
-server.listen(PORT, "0.0.0.0", () => {
-  console.log(`ReelCraft Blender Container listening on 0.0.0.0:${PORT}`);
-});
+const server = createServer(handleBlenderRequest);
+
+const isMainModule =
+  typeof process.argv[1] === "string" &&
+  resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isMainModule) {
+  server.listen(PORT, "0.0.0.0", () => {
+    console.log(`ReelCraft Blender Container listening on 0.0.0.0:${PORT}`);
+  });
+}

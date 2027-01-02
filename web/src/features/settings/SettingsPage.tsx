@@ -104,7 +104,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ lang, capabilities }
       ) : null}
 
       {activeTab === "brand" ? (
-        <BrandSettingsTab clientSlug={clientSlug} lang={lang} />
+        <BrandSettingsTab clientSlug={clientSlug} lang={lang} capabilities={capabilities} />
       ) : null}
     </div>
   );

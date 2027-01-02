@@ -131,7 +131,7 @@ export const LexiconSettingsTab: React.FC<LexiconSettingsTabProps> = ({
                 label={t("Istilah (Term)", "Term")}
                 value={lexTerm}
                 onChange={(e) => setLexTerm(e.target.value)}
-                placeholder="PPF, Ceramic, HYROX"
+                placeholder="PPF, Ceramic, Gloss"
                 required
               />
               <Input
